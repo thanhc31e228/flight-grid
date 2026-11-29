@@ -2,7 +2,7 @@
 export type Point = {
   lng: number;
   lat: number;
-  appearanceTime?: string; // Thời gian xuất hiện (phút)
+  appearanceTime?: string; // Thời gian xuất hiện (HHmm) ví dụ 1030 là 10h30
   coordinateGridId?: string; // id của tọa độ click, ví dụ 61 215
 };
 

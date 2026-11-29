@@ -53,6 +53,7 @@ import ExercisePanel from "../controls/ExercisePanel";
 import webSocketService, {
   WebSocketService,
 } from "../../services/WebSocketService";
+import { useAircraftSocket } from "../../hooks/useAircraftSocket";
 
 // ======================================
 // TYPES
@@ -117,6 +118,7 @@ export default function MapView({
     setAircraftSelected,
     setSelectedAircraftId,
     aircraftSelected,
+    addAircraft,
   } = useAirCraftContext();
 
   const {
@@ -538,33 +540,46 @@ export default function MapView({
       }
     };
   }, [getLastPoint, commitGridSelected]);
-  useEffect(() => {
-    webSocketService.connect((event) => {
-      console.log("Realtime event:", event);
+  // useEffect(() => {
+  //   webSocketService.connect((event) => {
+  //     console.log("Realtime event:", event);
 
-      switch (event.type) {
-        case "AIRCRAFT_CREATED":
-          // Thêm máy bay vào Context
-          break;
+  //     switch (event.type) {
+  //       case "AIRCRAFT_CREATED":
+  //         // Thêm máy bay vào Context
+  //         break;
 
-        case "WAYPOINT_ADDED":
-          // Thêm waypoint vào máy bay tương ứng
-          break;
+  //       case "WAYPOINT_ADDED":
+  //         // Thêm waypoint vào máy bay tương ứng
+  //         break;
 
-        case "ROUTE_UPDATED":
-          // Cập nhật đường bay
-          break;
+  //       case "ROUTE_UPDATED":
+  //         // Cập nhật đường bay
+  //         break;
 
-        case "AIRCRAFT_DELETED":
-          // Xóa máy bay
-          break;
-      }
-    });
+  //       case "AIRCRAFT_DELETED":
+  //         // Xóa máy bay
+  //         break;
+  //     }
+  //   });
 
-    return () => {
-      webSocketService.disconnect();
-    };
-  }, []);
+  //   return () => {
+  //     webSocketService.disconnect();
+  //   };
+  // }, []);
+  useAircraftSocket({
+    onAddAircraft: (aircraft) => {
+      console.log("[HOOK] ADD_AIRCRAFT", aircraft);
+
+      addAircraft(aircraft);
+    },
+
+    onAddPoint: (aircraftId, point) => {
+      console.log("[HOOK] ADD_POINT", aircraftId, point);
+
+      addPoint(aircraftId, point);
+    },
+  });
   return (
     <div className="relative h-full w-full overflow-hidden rounded-lg">
       <div

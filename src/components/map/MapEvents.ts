@@ -17,6 +17,7 @@ import type {
 
 import { Point } from "../MapTiler/types/map.types";
 import { GridSType } from "../../context/MapContext";
+import { aircraftService } from "../../services/aircraft.service";
 
 export const GRID_LAYERS = [
   "grid-level-3-fill",
@@ -171,6 +172,8 @@ export function registerMapEvents(
       coordinateGridId: gridId != null ? String(gridId) : undefined,
     };
     onAddPoint(selectedAircraftId, point);
+    // ===== BỔ SUNG WEBSOCKET =====
+    aircraftService.addPoint(selectedAircraftId, point);
   };
 
   map.on("mousemove", handleMouseMove);

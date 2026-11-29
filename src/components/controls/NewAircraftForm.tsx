@@ -4,6 +4,7 @@ import type { AircraftSide } from "./factory/aircraft.factory";
 import { useAirCraftContext } from "../../context/MakerContext";
 import { useMapContext } from "../../context/MapContext";
 import { usePick } from "../MapTiler/utils/pick.store";
+import { aircraftService } from "../../services/aircraft.service";
 
 const SIDE_LABEL: Record<AircraftSide, string> = {
   friendly: "ta",
@@ -103,6 +104,11 @@ export default function NewAircraftForm({ side, onBack }: Props) {
       alert("ID máy bay đã tồn tại!");
       return;
     }
+
+    // ===== BỔ SUNG WEBSOCKET =====
+    aircraftService.addAircraft(result);
+    // =============================
+
     setAircraftSelected(result);
 
     // Thành công → đóng form
