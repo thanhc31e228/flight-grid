@@ -1,7 +1,6 @@
 import { websocketService } from "./websocket.service";
-
 import type { AircraftEvent } from "../types/aircraft-event.type";
-import { AirCraft, Point } from "../components/MapTiler/types/map.types";
+import type { AirCraft, Point } from "../components/MapTiler/types/map.types";
 
 class AircraftService {
   private readonly senderId =
@@ -30,12 +29,28 @@ class AircraftService {
     return websocketService.send("/app/aircraft", event);
   }
 
-  addPoint(aircraftId: string, point: Point) {
+  addPoint(
+    aircraft: AirCraft,
+    point: Point,
+    currentUserId: number | undefined,
+  ) {
+    // Kiểm tra người dùng đã đăng nhập
+    if (currentUserId == null) {
+      console.warn("Người dùng chưa đăng nhập!");
+      return false;
+    }
+
+    // Kiểm tra quyền sở hữu máy bay
+    if (aircraft.createdBy !== currentUserId) {
+      console.warn("Bạn không có quyền thêm point cho máy bay này!");
+      return false;
+    }
+
     const event: AircraftEvent = {
       type: "ADD_POINT",
       senderId: this.senderId,
       payload: {
-        aircraftId,
+        aircraftId: aircraft.id,
         point,
       },
     };

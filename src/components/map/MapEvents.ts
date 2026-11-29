@@ -15,8 +15,8 @@ import type {
   GridCollection,
 } from "../../features/grid/grid.types";
 
-import { Point } from "../MapTiler/types/map.types";
-import { GridSType } from "../../context/MapContext";
+import type { AirCraft, Point } from "../MapTiler/types/map.types";
+import type { GridSType } from "../../context/MapContext";
 import { aircraftService } from "../../services/aircraft.service";
 
 export const GRID_LAYERS = [
@@ -31,6 +31,10 @@ export function registerMapEvents(
   getSelectedAircraftId: () => string | null,
   getLastPoint: (aircraftId: string) => Point | undefined,
   commitGridSelected: (gridSelected: GridSType) => void,
+
+  // Bổ sung 2 callback
+  getAircraftById: (aircraftId: string) => AirCraft | undefined,
+  getCurrentUserId: () => number | undefined,
 ) {
   let activeParentId: string | null = null;
   let activeChildId: string | null = null;
@@ -121,14 +125,17 @@ export function registerMapEvents(
   // ======================================
   // CLICK
   // ======================================
-  // hàm xử lý click khi có 1 top máy bay đang được select
+
   const handleClick = (event: MapMouseEvent) => {
-    // Nếu click trúng Place thì không thêm waypoint cho Aircraft
+    if (!map.isStyleLoaded()) return;
+
+    // Click trúng Place thì không thêm waypoint
     const placeFeatures = map.queryRenderedFeatures(event.point, {
       layers: ["places-point", "places-name"],
     });
 
     if (placeFeatures.length > 0) return;
+
     // Lấy ID ô lưới cấp 3
     const gridFeatures = map.queryRenderedFeatures(event.point, {
       layers: ["grid-level-3-fill"],
@@ -145,25 +152,49 @@ export function registerMapEvents(
         lat: centerLat,
         lng: centerLng,
       };
+
       commitGridSelected(gridSelected);
     }
+
     // Ctrl + click dùng cho đo đạc
     if (event.originalEvent.ctrlKey) return;
-    if (!map.isStyleLoaded()) return;
+
     // Click vào waypoint có sẵn thì không tạo waypoint mới
     const pointFeatures = map.queryRenderedFeatures(event.point, {
       layers: ["points-layer"],
     });
+
     if (pointFeatures.length > 0) return;
 
-    const gridId = gridFeatures[0]?.properties?.id;
+    // Lấy máy bay đang được chọn
     const selectedAircraftId = getSelectedAircraftId();
 
     if (!selectedAircraftId) return;
 
+    const aircraft = getAircraftById(selectedAircraftId);
+
+    if (!aircraft) return;
+
+    // Lấy ID người dùng hiện tại
+    const currentUserId = getCurrentUserId();
+
+    if (currentUserId == null) return;
+
+    // ======================================
+    // KIỂM TRA QUYỀN SỞ HỮU MÁY BAY
+    // ======================================
+
+    if (aircraft.createdBy !== currentUserId) {
+      console.warn("Bạn không có quyền thêm point cho máy bay này!");
+      return;
+    }
+
+    // Lấy point cuối cùng
     const lastPoint = getLastPoint(selectedAircraftId);
 
     if (!lastPoint) return;
+
+    const gridId = gridFeatures[0]?.properties?.id;
 
     const point: Point = {
       lng: event.lngLat.lng,
@@ -171,9 +202,14 @@ export function registerMapEvents(
       appearanceTime: lastPoint.appearanceTime,
       coordinateGridId: gridId != null ? String(gridId) : undefined,
     };
+
+    // Gửi WebSocket
+    const success = aircraftService.addPoint(aircraft, point, currentUserId);
+
+    if (!success) return;
+
+    // Cập nhật point trên bản đồ local
     onAddPoint(selectedAircraftId, point);
-    // ===== BỔ SUNG WEBSOCKET =====
-    aircraftService.addPoint(selectedAircraftId, point);
   };
 
   map.on("mousemove", handleMouseMove);

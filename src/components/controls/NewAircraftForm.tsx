@@ -5,6 +5,7 @@ import { useAirCraftContext } from "../../context/MakerContext";
 import { useMapContext } from "../../context/MapContext";
 import { usePick } from "../MapTiler/utils/pick.store";
 import { aircraftService } from "../../services/aircraft.service";
+import { useUser } from "../../context/UserContext";
 
 const SIDE_LABEL: Record<AircraftSide, string> = {
   friendly: "ta",
@@ -34,7 +35,7 @@ export default function NewAircraftForm({ side, onBack }: Props) {
   const { addAircraft, setAircraftSelected } = useAirCraftContext();
   const { gridSelected } = useMapContext();
   const pick = usePick();
-
+  const { user } = useUser();
   const [form, setForm] = useState({
     id: "",
     aircraftCode: "",
@@ -55,6 +56,10 @@ export default function NewAircraftForm({ side, onBack }: Props) {
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!user) {
+      alert("Vui lòng đăng nhập!");
+      return;
+    }
 
     const id = form.id.trim();
 
@@ -90,6 +95,8 @@ export default function NewAircraftForm({ side, onBack }: Props) {
       aircraftCode: form.aircraftCode.trim() || "chưa xác định",
       altitude: form.altitude.trim() || "chưa xác định",
       appearanceTime,
+      createdBy: user.userId,
+      createdByUsername: user.username,
       points: [
         {
           lng: pick.lng,

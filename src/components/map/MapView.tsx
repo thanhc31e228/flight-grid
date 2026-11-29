@@ -50,10 +50,8 @@ import type { PlaybackController } from "../MapTiler/playback/playback.types";
 import { addPlaybackLayer } from "../MapTiler/playback/playback.layers";
 
 import ExercisePanel from "../controls/ExercisePanel";
-import webSocketService, {
-  WebSocketService,
-} from "../../services/WebSocketService";
 import { useAircraftSocket } from "../../hooks/useAircraftSocket";
+import { useUser } from "../../context/UserContext";
 
 // ======================================
 // TYPES
@@ -128,7 +126,13 @@ export default function MapView({
     baseCoordinates,
     mapStyleId,
   } = useMapContext();
+  const { user } = useUser();
 
+  const userRef = useRef(user);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
   // Style đang áp dụng trên map (lúc tạo map dùng style nào thì khởi tạo bằng style đó)
   const appliedStyleRef = useRef<MapStyleId>(mapStyleId);
 
@@ -489,6 +493,15 @@ export default function MapView({
         () => selectedAircraftIdRef.current,
         getLastPoint,
         commitGridSelected,
+        // Lấy máy bay theo ID
+        (aircraftId) => {
+          return aircraftsRef.current.find(
+            (aircraft) => aircraft.id === aircraftId,
+          );
+        },
+
+        // Lấy userId hiện tại
+        () => userRef.current?.userId,
       );
 
       // Context menu của grid.

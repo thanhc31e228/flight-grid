@@ -20,4 +20,6 @@ export type AirCraft = {
   altitude?: string; // Độ cao (hm) // vd 005
   appearanceTime?: string; // Thời gian xuất hiện (giờ, ví dụ 1106 là 11h06)
   speed?: number; // tốc độ, m/s
+  createdBy: number;
+  createdByUsername?: string;
 };

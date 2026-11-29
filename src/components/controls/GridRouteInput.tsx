@@ -4,6 +4,7 @@ import type { GridFeature } from "../../features/grid/grid.types";
 import { getGridCenter } from "../../features/grid/grid.geometry";
 import { AirCraft, Point } from "../MapTiler/types/map.types";
 import { useAirCraftContext } from "../../context/MakerContext";
+import { useUser } from "../../context/UserContext";
 
 type Props = {
   gridIndex: Map<string, GridFeature>;
@@ -40,8 +41,12 @@ export default function GridRouteInput({ gridIndex }: Props) {
     getLastPoint,
     undoPoint,
   } = useAirCraftContext();
-
+  const { user } = useUser();
   const handleSubmit = () => {
+    if (!user) {
+      alert("Vui lòng đăng nhập!");
+      return;
+    }
     const lastLine = value.trim().split(/\r?\n/).pop()?.trim();
 
     if (!lastLine || lastLine.length <= 3) return;
@@ -87,6 +92,8 @@ export default function GridRouteInput({ gridIndex }: Props) {
         aircraftCode,
         altitude,
         appearanceTime,
+        createdBy: user?.userId,
+        createdByUsername: user?.username,
       };
 
       const result = addAircraft(airCraft);
