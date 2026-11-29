@@ -50,6 +50,9 @@ import type { PlaybackController } from "../MapTiler/playback/playback.types";
 import { addPlaybackLayer } from "../MapTiler/playback/playback.layers";
 
 import ExercisePanel from "../controls/ExercisePanel";
+import webSocketService, {
+  WebSocketService,
+} from "../../services/WebSocketService";
 
 // ======================================
 // TYPES
@@ -535,6 +538,33 @@ export default function MapView({
       }
     };
   }, [getLastPoint, commitGridSelected]);
+  useEffect(() => {
+    webSocketService.connect((event) => {
+      console.log("Realtime event:", event);
+
+      switch (event.type) {
+        case "AIRCRAFT_CREATED":
+          // Thêm máy bay vào Context
+          break;
+
+        case "WAYPOINT_ADDED":
+          // Thêm waypoint vào máy bay tương ứng
+          break;
+
+        case "ROUTE_UPDATED":
+          // Cập nhật đường bay
+          break;
+
+        case "AIRCRAFT_DELETED":
+          // Xóa máy bay
+          break;
+      }
+    });
+
+    return () => {
+      webSocketService.disconnect();
+    };
+  }, []);
   return (
     <div className="relative h-full w-full overflow-hidden rounded-lg">
       <div
