@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import {
   useCallback,
   useEffect,
@@ -101,6 +102,10 @@ export default function ExercisePanel({
   });
   const { aircrafts, removeAirCraft } = useAirCraftContext();
   const [isPlaybackPanelOpen, setIsPlaybackPanelOpen] = useState(false);
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setToolbarSlot(document.getElementById("exercise-toolbar-slot"));
+  }, []);
 
   // ======================================
   // THƯ VIỆN BÀI TẬP (localStorage)
@@ -533,7 +538,7 @@ export default function ExercisePanel({
     seekTo(Math.min(1, Math.max(0, next)));
   };
 
-  return (
+  const content = (
     <>
       {/* ======================================
     PLAYBACK TOGGLE BUTTON
@@ -541,11 +546,10 @@ export default function ExercisePanel({
       <button
         type="button"
         onClick={() => setIsPlaybackPanelOpen((prev) => !prev)}
-        className="pointer-events-auto absolute bottom-4 left-1/2 z-20 -translate-x-1/2 flex items-center gap-2 rounded-full border border-slate-300 bg-white/95 px-4 py-2 shadow-lg backdrop-blur-sm transition hover:bg-slate-50"
+        aria-expanded={isPlaybackPanelOpen}
+        className="pointer-events-auto flex h-8 items-center gap-2 rounded-md border border-gray-300 bg-white px-3 hover:bg-gray-50"
       >
-        <span className="text-xs font-semibold text-slate-700">
-          {isPlaybackPanelOpen ? "Ẩn " : "Bài tập"}
-        </span>
+        <span className="text-xs font-semibold text-slate-700">Bài tập</span>
 
         <span className="text-xs text-slate-500">
           {isPlaybackPanelOpen ? "▲" : "▼"}
@@ -556,7 +560,7 @@ export default function ExercisePanel({
     PLAYBACK PANEL
 ====================================== */}
       {isPlaybackPanelOpen && (
-        <div className="pointer-events-auto absolute bottom-16 left-1/2 z-10 flex max-h-[calc(100%-5rem)] w-[360px] max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-col gap-2 overflow-y-auto rounded-lg border border-slate-200 bg-white/95 p-2.5 shadow-lg backdrop-blur-sm">
+        <div className="custom-scrollbar pointer-events-auto absolute left-0 top-full z-30 mt-1 flex max-h-[calc(100dvh-100px)] w-[360px] max-w-[85vw] flex-col gap-3 overflow-y-auto rounded-md border border-gray-300 bg-white p-3">
           {/* ===================== DANH SÁCH BÀI TẬP ĐÃ LƯU ===================== */}
           {view === "list" && (
             <>
@@ -574,7 +578,7 @@ export default function ExercisePanel({
                 <button
                   type="button"
                   onClick={createNew}
-                  className="shrink-0 rounded bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700"
+                  className="shrink-0 rounded bg-gray-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-gray-800"
                 >
                   + Tạo bài tập mới
                 </button>
@@ -586,7 +590,7 @@ export default function ExercisePanel({
                   tập sẽ được lưu ở đây.
                 </p>
               ) : (
-                <div className="flex max-h-60 flex-col gap-1 overflow-y-auto">
+                <div className="flex flex-col gap-1">
                   {exercises.map((exercise) => (
                     <div
                       key={exercise.id}
@@ -666,7 +670,7 @@ export default function ExercisePanel({
                       className={`rounded px-3 py-1.5 text-xs font-medium text-white ${
                         isRecording
                           ? "bg-slate-700 hover:bg-slate-800"
-                          : "bg-red-600 hover:bg-red-700"
+                          : "bg-red-600 hover:bg-gray-800"
                       }`}
                     >
                       {isRecording ? "■ Dừng ghi" : "● Bắt đầu ghi"}
@@ -702,7 +706,7 @@ export default function ExercisePanel({
                         : "Bài tập chưa có máy bay nào."}
                     </p>
                   ) : (
-                    <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
+                    <div className="flex flex-col gap-1">
                       {entries.map((entry: ExerciseEntry) => {
                         const id = String(entry.aircraft.id);
                         const label = entry.aircraft.name ?? id;
@@ -735,18 +739,16 @@ export default function ExercisePanel({
                 <>
                   {/* Aircraft status */}
                   <div className="grid grid-cols-3 gap-1.5">
-                    <div className="rounded bg-emerald-50 px-2 py-1 text-center">
-                      <div className="text-[10px] text-emerald-600">
-                        Đang bay
-                      </div>
-                      <div className="text-sm font-semibold text-emerald-700">
+                    <div className="rounded bg-gray-50 px-2 py-1 text-center">
+                      <div className="text-[10px] text-gray-500">Đang bay</div>
+                      <div className="text-sm font-semibold text-gray-800">
                         {flyingCount}
                       </div>
                     </div>
 
-                    <div className="rounded bg-amber-50 px-2 py-1 text-center">
-                      <div className="text-[10px] text-amber-600">Chờ</div>
-                      <div className="text-sm font-semibold text-amber-700">
+                    <div className="rounded bg-gray-50 px-2 py-1 text-center">
+                      <div className="text-[10px] text-gray-500">Chờ</div>
+                      <div className="text-sm font-semibold text-gray-800">
                         {waitingCount}
                       </div>
                     </div>
@@ -777,7 +779,7 @@ export default function ExercisePanel({
                           playbackRef.current?.play();
                         }
                       }}
-                      className="rounded bg-emerald-600 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded bg-gray-700 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {playbackState.status === "paused" ? "Tiếp tục" : "Play"}
                     </button>
@@ -786,7 +788,7 @@ export default function ExercisePanel({
                       type="button"
                       disabled={playbackState.status !== "playing"}
                       onClick={() => playbackRef.current?.pause()}
-                      className="rounded bg-amber-500 py-1.5 text-xs font-medium text-white hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded bg-gray-700 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Pause
                     </button>
@@ -803,7 +805,7 @@ export default function ExercisePanel({
                           setOriginalRouteVisible(mapRef.current, true);
                         }
                       }}
-                      className="rounded bg-slate-600 py-1.5 text-xs font-medium text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded bg-gray-700 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Stop
                     </button>
@@ -818,7 +820,7 @@ export default function ExercisePanel({
 
                         playbackRef.current?.replay();
                       }}
-                      className="rounded bg-blue-600 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded bg-gray-700 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Replay
                     </button>
@@ -901,6 +903,7 @@ export default function ExercisePanel({
       )}
     </>
   );
+  return toolbarSlot ? createPortal(content, toolbarSlot) : null;
 }
 
 // ======================================

@@ -552,16 +552,8 @@ export default function MapView({
     };
   }, [getLastPoint, commitGridSelected]);
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-lg">
-      <div
-        ref={containerRef}
-        style={{
-          width: "100%",
-          height: "100%",
-          backgroundColor: "#eee",
-          borderRadius: 8,
-        }}
-      />
+    <div className="relative h-full w-full overflow-hidden">
+      <div ref={containerRef} className="h-full w-full bg-gray-100" />
 
       <ExercisePanel
         mapRef={mapRef}

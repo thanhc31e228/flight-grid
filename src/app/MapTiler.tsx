@@ -25,6 +25,7 @@ import LayerToggleMenu, {
 import AircraftInfoPanel from "../components/controls/AircraftInfoPanel";
 import { calculateSpeed } from "../utils/calFunc";
 import PlaceInfoPanel from "../components/controls/PlaceInfoPanel";
+
 export default function MapTiler() {
   const {
     aircrafts,
@@ -311,13 +312,12 @@ export default function MapTiler() {
 
   // Bề mặt chung cho mọi khối nổi trên bản đồ: bo góc, viền, đổ bóng đồng nhất
   const SURFACE =
-    "pointer-events-auto rounded-xl border border-slate-200 bg-white/95 shadow-lg shadow-slate-900/5 backdrop-blur-sm";
+    "pointer-events-auto rounded-md border border-gray-300 bg-white";
 
   // Chiều rộng panel trái (dùng chung cho vỏ ngoài và nội dung bên trong)
   const PANEL_WIDTH = "w-[300px] max-w-[85vw]";
 
   // ===== Thay toàn bộ phần return cũ bằng đoạn này =====
-
   return (
     <div className="map-container flex h-screen w-full flex-col overflow-hidden bg-slate-50">
       {/* ================= THANH TỌA ĐỘ (hàng riêng, không đè lên bản đồ) ================= */}
@@ -339,14 +339,14 @@ export default function MapTiler() {
         {/* ---------- Lớp 2: toàn bộ UI nổi ----------
           Dùng flex thay cho absolute từng khối → các khối tự xếp cạnh nhau,
           không thể chồng lên nhau. Lớp này không bắt chuột, chỉ từng khối con mới bắt. */}
-        <div className="pointer-events-none absolute inset-0 z-[1000] flex p-3">
+        <div className="pointer-events-none absolute inset-0 z-[1000] flex p-2">
           {/* ===== CỘT TRÁI: panel điều khiển (đẩy phần còn lại sang phải khi mở) ===== */}
           <aside
             aria-hidden={!isPanelOpen}
             className={`
     pointer-events-auto h-full min-h-0 shrink-0 overflow-hidden
     transition-[width,margin,visibility] duration-300 ease-in-out
-    ${isPanelOpen ? `mr-3 ${PANEL_WIDTH}` : "invisible mr-0 w-0"}
+    ${isPanelOpen ? `mr-2 ${PANEL_WIDTH}` : "invisible mr-0 w-0"}
   `}
           >
             <div
@@ -387,31 +387,27 @@ export default function MapTiler() {
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
             {/* ---- Hàng trên: nút mở panel (trái) | chọn tốp (phải) ---- */}
             <div className="flex shrink-0 items-start justify-between gap-3">
-              {/* Chỉ hiện khi panel đang đóng → không bao giờ trùng với panel */}
-              {!isPanelOpen ? (
-                <button
-                  type="button"
-                  onClick={() => setIsPanelOpen(true)}
-                  title="Mở bảng điều khiển"
-                  className={`
-                  ${SURFACE}
-                  flex items-center gap-2 px-4 py-2.5
-                  text-sm font-semibold text-slate-700
-                  transition-colors
-                  hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600
-                  focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-200
-                  active:scale-[0.98]
-                `}
-                >
-                  <span className="text-lg leading-none">☰</span>
-                  <span>Bảng điều khiển</span>
-                </button>
-              ) : (
-                <span />
-              )}
+              <div className="flex min-w-0 flex-wrap items-start gap-2">
+                {!isPanelOpen && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPanelOpen(true)}
+                    className={`${SURFACE} h-8 px-3 text-xs font-medium text-gray-700 hover:bg-gray-50`}
+                  >
+                    ☰ Bảng điều khiển
+                  </button>
+                )}
+                <LayerToggleMenu value={layers} onChange={setLayers} />
+                <div
+                  id="exercise-toolbar-slot"
+                  className="pointer-events-auto relative"
+                />
+              </div>
 
               {/* Chọn tốp máy bay */}
-              <div className={`${SURFACE} flex min-w-0 items-center gap-2 p-2`}>
+              <div
+                className={`${SURFACE} flex shrink-0 items-center gap-2 px-2 h-8`}
+              >
                 <span className="whitespace-nowrap pl-1 text-sm font-semibold text-slate-600">
                   Tốp
                 </span>
@@ -425,8 +421,8 @@ export default function MapTiler() {
                   rounded-lg border border-slate-200 bg-white
                   px-3 py-1.5 text-sm font-medium text-slate-700
                   outline-none transition
-                  hover:border-blue-300
-                  focus:border-blue-500 focus:ring-2 focus:ring-blue-100
+                  hover:border-gray-400
+                  focus:border-gray-500 focus:ring-1 focus:ring-gray-300
                   disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400
                 "
                 >
@@ -459,13 +455,8 @@ export default function MapTiler() {
               min-h-0 + max-h-full: cột phải không bao giờ cao quá vùng còn lại,
               nên không thể leo lên đè hàng trên. */}
             <div className="flex min-h-0 flex-1 items-end justify-between gap-3">
-              {/* Menu lớp bản đồ: nằm trong luồng flex nên tự dịch theo panel trái,
-                không cần hard-code left-[316px] nữa */}
-              <div className="pointer-events-auto relative shrink-0">
-                <LayerToggleMenu value={layers} onChange={setLayers} />
-              </div>
-
-              <div className="pointer-events-none flex max-h-full min-h-0 min-w-0 max-w-full flex-col items-end gap-3 overflow-x-hidden overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:max-w-full">
+              <span />
+              <div className="pointer-events-none flex max-h-full min-h-0 min-w-0 max-w-full flex-col items-end gap-3 overflow-x-hidden overflow-y-auto custom-scrollbar [&>*]:max-w-full">
                 <PlaceInfoPanel place={placeSelected} />
                 <AircraftInfoPanel aircraft={aircraftSelected} />
               </div>

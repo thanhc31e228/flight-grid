@@ -1,7 +1,9 @@
-// components/LayerToggleMenu.tsx
 import { useEffect, useRef, useState } from "react";
+import { Layers, ChevronDown } from "lucide-react";
+
 import { usePlaceContext } from "../../context/PlaceContext";
 import { useMapContext } from "../../context/MapContext";
+
 import {
   loadMapStyleId,
   MAP_STYLE_LABELS,
@@ -9,26 +11,34 @@ import {
 } from "../../features/map/baseMaps";
 
 export interface LayerVisibility {
-  labels: boolean; // Nhãn
-  places: boolean; // Địa điểm
-  bearingRings: boolean; // Vòng phương vị
+  labels: boolean;
+  places: boolean;
+  bearingRings: boolean;
 }
 
 interface LayerToggleMenuProps {
   value: LayerVisibility;
   onChange: (next: LayerVisibility) => void;
-  label?: string; // chữ trên nút
+  label?: string;
   className?: string;
 }
 
-const ITEMS: { key: keyof LayerVisibility; text: string }[] = [
+const ITEMS: {
+  key: keyof LayerVisibility;
+  text: string;
+}[] = [
   { key: "labels", text: "Nhãn" },
   { key: "places", text: "Địa điểm" },
   { key: "bearingRings", text: "Vòng phương vị" },
 ];
 
-// Danh sách style nền lấy từ BASE_MAPS
 const STYLE_ITEMS = Object.entries(MAP_STYLE_LABELS) as [MapStyleId, string][];
+
+const itemClass = `
+  flex cursor-pointer select-none items-center
+  gap-2 px-3 py-2 text-xs text-gray-700
+  hover:bg-gray-50
+`;
 
 export default function LayerToggleMenu({
   value,
@@ -38,7 +48,9 @@ export default function LayerToggleMenu({
 }: LayerToggleMenuProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+
   const { showPlace, togglePlace } = usePlaceContext();
+
   const {
     showAzimuth,
     toggleAzimuth,
@@ -47,22 +59,40 @@ export default function LayerToggleMenu({
     mapStyleId,
     setMapStyleId,
   } = useMapContext();
-  // Lần đầu hiển thị: nếu style trong context lệch với localStorage thì kéo về cho khớp
+
   useEffect(() => {
     const saved = loadMapStyleId();
-    if (saved !== mapStyleId) setMapStyleId(saved);
+
+    if (saved !== mapStyleId) {
+      setMapStyleId(saved);
+    }
+
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // Bấm ra ngoài thì đóng menu
+
+  // Đóng khi click bên ngoài hoặc nhấn Escape
   useEffect(() => {
     if (!open) return;
-    const handleClick = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+
+    const handleClick = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
         setOpen(false);
       }
     };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    };
+
     document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [open]);
 
   const checked: Record<keyof LayerVisibility, boolean> = {
@@ -73,71 +103,98 @@ export default function LayerToggleMenu({
 
   const toggle = (key: keyof LayerVisibility) => {
     if (key === "places") return togglePlace();
+
     if (key === "bearingRings") return toggleAzimuth();
+
     if (key === "labels") return togglePlaceLabel();
-    onChange({ ...value, [key]: !value[key] });
+
+    onChange({
+      ...value,
+      [key]: !value[key],
+    });
   };
 
   return (
-    <div ref={rootRef} className={`absolute bottom-4 left-4 z-10 ${className}`}>
-      {/* Popup menu */}
+    <div
+      ref={rootRef}
+      className={`pointer-events-auto relative shrink-0 ${className}`}
+    >
+      {/* Nút mở menu */}
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className="
+          flex h-8 items-center gap-2
+          rounded-md border border-gray-300
+          bg-white px-3 text-xs font-medium
+          text-gray-700 hover:bg-gray-50
+        "
+      >
+        <Layers size={14} />
+
+        {label}
+
+        <ChevronDown
+          size={13}
+          className={`
+            text-gray-500 transition-transform
+            ${open ? "rotate-180" : ""}
+          `}
+        />
+      </button>
+
+      {/* Menu mở xuống dưới */}
       {open && (
-        <div className="absolute bottom-full left-0 mb-1 min-w-[200px] rounded border border-gray-300 bg-white py-1 shadow-sm">
-          {/* ===== Bật/tắt lớp ===== */}
+        <div
+          className="
+            custom-scrollbar
+            absolute left-0 top-full z-40 mt-1
+            w-[220px] max-h-[calc(100dvh-100px)]
+            overflow-y-auto rounded-md
+            border border-gray-300 bg-white py-1
+          "
+        >
+          {/* Các lớp hiển thị */}
+          <div className="px-3 pb-1 pt-2 text-xs font-semibold text-gray-800">
+            Hiển thị
+          </div>
+
           {ITEMS.map(({ key, text }) => (
-            <label
-              key={key}
-              className="flex cursor-pointer select-none items-center gap-2 px-3 py-1.5 text-sm text-gray-800 hover:bg-gray-100"
-            >
+            <label key={key} className={itemClass}>
               <input
                 type="checkbox"
                 checked={checked[key]}
                 onChange={() => toggle(key)}
-                className="h-4 w-4 accent-gray-800"
+                className="h-3.5 w-3.5 accent-gray-700"
               />
-              {text}
+
+              <span>{text}</span>
             </label>
           ))}
 
-          {/* ===== Đổi nền bản đồ ===== */}
           <div className="my-1 border-t border-gray-200" />
-          <div className="px-3 pb-1 pt-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500">
+
+          {/* Nền bản đồ */}
+          <div className="px-3 pb-1 pt-2 text-xs font-semibold text-gray-800">
             Nền bản đồ
           </div>
+
           {STYLE_ITEMS.map(([id, text]) => (
-            <label
-              key={id}
-              className="flex cursor-pointer select-none items-center gap-2 px-3 py-1.5 text-sm text-gray-800 hover:bg-gray-100"
-            >
+            <label key={id} className={itemClass}>
               <input
                 type="radio"
                 name="map-base-style"
                 checked={mapStyleId === id}
                 onChange={() => setMapStyleId(id)}
-                className="h-4 w-4 accent-gray-800"
+                className="h-3.5 w-3.5 accent-gray-700"
               />
-              {text}
+
+              <span>{text}</span>
             </label>
           ))}
         </div>
       )}
-
-      {/* Nút mở menu */}
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        className="flex items-center gap-2 rounded border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-800 shadow-sm hover:bg-gray-100"
-      >
-        {label}
-        <svg
-          viewBox="0 0 24 24"
-          className={`h-3 w-3 transition-transform ${open ? "" : "rotate-180"}`}
-          fill="currentColor"
-        >
-          <path d="M12 8l7 8H5z" />
-        </svg>
-      </button>
     </div>
   );
 }
