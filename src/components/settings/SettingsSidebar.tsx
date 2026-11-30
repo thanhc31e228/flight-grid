@@ -1,18 +1,12 @@
-import { ArrowLeft } from "lucide-react";
 import { SettingsMenu } from "../../types/settings";
 import { SETTINGS_MENU_ITEMS } from "./settings.menu";
 
 type Props = {
   activeMenu: SettingsMenu;
   onSelect: (menu: SettingsMenu) => void;
-  onBack: () => void;
 };
 
-export default function SettingsSidebar({
-  activeMenu,
-  onSelect,
-  onBack,
-}: Props) {
+export default function SettingsSidebar({ activeMenu, onSelect }: Props) {
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r border-gray-200 bg-white">
       {/* Tiêu đề */}
@@ -21,7 +15,6 @@ export default function SettingsSidebar({
           Thiết lập hệ thống
         </h2>
       </div>
-
       {/* Menu */}
       <nav className="flex-1 space-y-0.5 overflow-y-auto p-2">
         {SETTINGS_MENU_ITEMS.map((item) => {
@@ -51,23 +44,6 @@ export default function SettingsSidebar({
           );
         })}
       </nav>
-
-      {/* Quay lại */}
-      <div className="border-t border-gray-200 p-2">
-        <button
-          type="button"
-          onClick={onBack}
-          className="
-            flex w-full items-center gap-2.5 rounded-md px-3 py-2
-            text-sm text-gray-600 transition-colors
-            hover:bg-gray-50 hover:text-gray-900
-            focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900
-          "
-        >
-          <ArrowLeft size={16} className="shrink-0" />
-          Quay lại bản đồ
-        </button>
-      </div>
     </aside>
   );
 }

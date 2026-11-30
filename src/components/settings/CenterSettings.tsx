@@ -1,7 +1,16 @@
 import { useEffect, useState } from "react";
-import { Crosshair, Save, MapPin } from "lucide-react";
+import { Crosshair, Save } from "lucide-react";
 import { useMapContext } from "../../context/MapContext";
 import { DEFAULT_PLACES } from "../MapTiler/map.constants";
+
+const labelClass = "block text-xs font-medium text-gray-700";
+
+const fieldClass = `
+  mt-1 h-8 w-full min-w-0 rounded border border-gray-300
+  bg-white px-2.5 text-xs text-gray-900 outline-none
+  placeholder:text-gray-400
+  focus:border-gray-500 focus:ring-1 focus:ring-gray-500
+`;
 
 export default function CenterSettings() {
   const { baseCoordinates, setBaseCoordinates } = useMapContext();
@@ -34,6 +43,7 @@ export default function CenterSettings() {
     if (!placeId) return;
 
     const place = DEFAULT_PLACES.find((p) => p.id === placeId);
+
     if (!place) return;
 
     setCoordinates(`${place.lat}, ${place.lng}`);
@@ -78,40 +88,29 @@ export default function CenterSettings() {
   };
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
+    <section className="w-full max-w-[420px] overflow-hidden rounded-md border border-gray-200 bg-white">
       {/* Header */}
-      <div className="mb-5 flex items-center gap-3">
-        <div className="rounded-lg bg-gray-100 p-2">
-          <Crosshair size={20} className="text-gray-600" />
-        </div>
+      <header className="flex items-center gap-2 border-b border-gray-200 px-3 py-2.5">
+        <Crosshair size={16} className="text-gray-600" />
 
+        <h3 className="text-sm font-semibold text-gray-800">
+          Thiết lập tâm tọa độ
+        </h3>
+      </header>
+
+      {/* Nội dung */}
+      <div className="space-y-3 p-3">
+        {/* Chọn địa điểm */}
         <div>
-          <p className="text-sm font-semibold text-gray-800">
-            Thiết lập tâm tọa độ
-          </p>
-
-          <p className="text-xs text-gray-500">
-            Chọn địa điểm hoặc nhập tọa độ trung tâm
-          </p>
-        </div>
-      </div>
-
-      {/* Chọn địa điểm */}
-      <div className="mb-4">
-        <label className="mb-1.5 block text-sm font-medium text-gray-700">
-          Địa điểm có sẵn
-        </label>
-
-        <div className="relative">
-          <MapPin
-            size={16}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-          />
+          <label htmlFor="center-place" className={labelClass}>
+            Địa điểm có sẵn
+          </label>
 
           <select
+            id="center-place"
             value={selectedPlaceId}
             onChange={(e) => handleSelectPlace(e.target.value)}
-            className="w-full appearance-none rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            className={fieldClass}
           >
             <option value="">-- Chọn địa điểm --</option>
 
@@ -123,58 +122,64 @@ export default function CenterSettings() {
           </select>
         </div>
 
-        {selectedPlaceId && (
-          <p className="mt-1.5 text-xs text-blue-500">
-            Đã chọn:{" "}
-            {DEFAULT_PLACES.find((p) => p.id === selectedPlaceId)?.name}
+        {/* Nhập tọa độ */}
+        <div>
+          <label htmlFor="center-coordinates" className={labelClass}>
+            Tọa độ (lat, lng)
+          </label>
+
+          <input
+            id="center-coordinates"
+            type="text"
+            value={coordinates}
+            onChange={(e) => handleChangeCoordinates(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleSave();
+            }}
+            placeholder="21.123456, 106.123456"
+            className={`${fieldClass} font-mono`}
+          />
+
+          <p className="mt-1 text-xs text-gray-400">
+            Định dạng: Vĩ độ, Kinh độ
+          </p>
+        </div>
+
+        {/* Thông báo lỗi */}
+        {error && (
+          <p role="alert" className="text-xs text-red-600">
+            {error}
           </p>
         )}
       </div>
 
-      {/* Nhập tọa độ */}
-      <div>
-        <label className="mb-1.5 block text-sm font-medium text-gray-700">
-          Tọa độ (Latitude, Longitude)
-        </label>
-
-        <input
-          type="text"
-          value={coordinates}
-          onChange={(e) => handleChangeCoordinates(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") handleSave();
-          }}
-          placeholder="21.123456, 106.123456"
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-        />
-
-        <p className="mt-1.5 text-xs text-gray-400">
-          Định dạng: Vĩ độ, Kinh độ (lat, lng)
-        </p>
-      </div>
-
-      {/* Thông báo lỗi */}
-      {error && <p className="mt-3 text-sm text-red-500">{error}</p>}
-
       {/* Footer */}
-      <div className="mt-5 flex items-center justify-between gap-3">
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-gray-50 px-3 py-2.5">
+        {/* Tọa độ hiện tại */}
         <div className="min-w-0">
-          <p className="text-xs text-gray-400">Tọa độ hiện tại</p>
+          <p className="text-xs text-gray-500">Tọa độ hiện tại</p>
 
-          <p className="truncate text-xs font-medium text-gray-600">
+          <p className="mt-0.5 break-all font-mono text-xs font-medium text-gray-700">
             {baseCoordinates[1]}, {baseCoordinates[0]}
           </p>
         </div>
 
+        {/* Nút lưu */}
         <button
           type="button"
           onClick={handleSave}
-          className="flex shrink-0 items-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-gray-700 active:scale-95"
+          className="
+            flex h-8 shrink-0 items-center justify-center gap-1.5
+            rounded bg-gray-800 px-3 text-xs font-medium
+            text-white hover:bg-gray-700
+            focus:outline-none focus-visible:ring-1
+            focus-visible:ring-gray-500
+          "
         >
-          <Save size={16} />
+          <Save size={14} />
           Lưu tọa độ
         </button>
-      </div>
+      </footer>
     </section>
   );
 }

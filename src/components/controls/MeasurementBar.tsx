@@ -7,60 +7,91 @@ type Props = {
   onOpenSettings: () => void;
 };
 
+const itemClass = `
+  flex shrink-0 items-center gap-1.5 px-3
+`;
+
+const labelClass = `
+  text-xs font-medium text-gray-500
+`;
+
+const valueClass = `
+  font-mono text-xs font-medium tabular-nums text-gray-800
+`;
+
 export default function MeasurementBar({ onOpenSettings }: Props) {
   const coords = useCursorCoords();
 
   return (
-    <div className="relative z-[1001] flex h-11 w-full shrink-0 items-center justify-center border-b border-gray-200 bg-white px-4 text-sm text-gray-700 shadow-sm">
-      <div className="flex items-center justify-center gap-8 whitespace-nowrap">
-        <div className="flex items-center gap-2">
-          <span className="font-semibold">Kinh độ:</span>
-          <span className="w-28 font-mono tabular-nums text-sky-700">
-            {coords ? `${coords.lng.toFixed(6)}°` : "--"}
-          </span>
-        </div>
+    <div className="relative z-[1001] flex h-9 w-full shrink-0 items-center border-b border-gray-200 bg-white px-2">
+      {/* Thông số đo đạc */}
+      <div className="min-w-0 flex-1 overflow-x-auto">
+        <div className="flex w-max min-w-full items-center justify-center divide-x divide-gray-200 whitespace-nowrap">
+          {/* Kinh độ */}
+          <div className={itemClass}>
+            <span className={labelClass}>Kinh độ:</span>
 
-        <div className="flex items-center gap-2">
-          <span className="font-semibold">Vĩ độ:</span>
-          <span className="w-28 font-mono tabular-nums text-orange-700">
-            {coords ? `${coords.lat.toFixed(6)}°` : "--"}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="font-semibold">Tọa độ 5x5:</span>
-          <span className="w-28 font-mono tabular-nums text-orange-700">
-            {coords ? `${formatGridId(coords.gridId)}` : "--"}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="font-semibold">Phương vị:</span>
-          <span className="w-28 font-mono tabular-nums text-orange-700">
-            {coords ? `${coords.mil}` : "--"}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="font-semibold">Cự ly:</span>
-          <span className="w-28 font-mono tabular-nums text-orange-700">
-            {coords
-              ? `${coords.distance}m | ${formatDistanceMetersToKm(coords.distance)}km `
-              : "--"}
-          </span>
+            <span className={valueClass}>
+              {coords ? `${coords.lng.toFixed(6)}°` : "--"}
+            </span>
+          </div>
+
+          {/* Vĩ độ */}
+          <div className={itemClass}>
+            <span className={labelClass}>Vĩ độ:</span>
+
+            <span className={valueClass}>
+              {coords ? `${coords.lat.toFixed(6)}°` : "--"}
+            </span>
+          </div>
+
+          {/* Tọa độ 5x5 */}
+          <div className={itemClass}>
+            <span className={labelClass}>Tọa độ 5x5:</span>
+
+            <span className={valueClass}>
+              {coords ? formatGridId(coords.gridId) : "--"}
+            </span>
+          </div>
+
+          {/* Phương vị */}
+          <div className={itemClass}>
+            <span className={labelClass}>Phương vị:</span>
+
+            <span className={valueClass}>{coords ? coords.mil : "--"}</span>
+          </div>
+
+          {/* Cự ly */}
+          <div className={itemClass}>
+            <span className={labelClass}>Cự ly:</span>
+
+            <span className={valueClass}>
+              {coords
+                ? `${coords.distance}m | ${formatDistanceMetersToKm(coords.distance)}km`
+                : "--"}
+            </span>
+          </div>
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={onOpenSettings}
-        title="Cài đặt"
-        className="
-          absolute right-3 flex h-8 w-8 items-center justify-center
-          rounded-lg border border-gray-200 bg-white text-gray-600
-          transition-all hover:bg-gray-100 hover:text-gray-900
-          active:scale-95
-        "
-      >
-        <Settings size={17} />
-      </button>
+      {/* Cài đặt */}
+      <div className="ml-2 shrink-0 border-l border-gray-200 pl-2">
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          title="Cài đặt"
+          aria-label="Mở cài đặt"
+          className="
+            flex h-7 w-7 items-center justify-center
+            rounded text-gray-600
+            hover:bg-gray-100 hover:text-gray-900
+            focus:outline-none focus-visible:ring-1
+            focus-visible:ring-gray-500
+          "
+        >
+          <Settings size={16} />
+        </button>
+      </div>
     </div>
   );
 }

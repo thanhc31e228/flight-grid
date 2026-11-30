@@ -1,31 +1,39 @@
 import { useState } from "react";
-import { MapPin, X } from "lucide-react";
+import { MapPin, Trash2, Plus } from "lucide-react";
 import { Place } from "../../features/places/place.types";
 import { usePlaceContext } from "../../context/PlaceContext";
 
-const labelClass = "text-sm font-medium text-gray-900";
+const labelClass = "block text-xs font-medium text-gray-700";
 
 const fieldClass = `
-  mt-1.5 h-9 w-full min-w-0 rounded-md border border-gray-300 bg-white px-3
-  text-sm text-gray-900 outline-none transition-colors
+  mt-1 h-8 w-full min-w-0 rounded border border-gray-300
+  bg-white px-2.5 text-xs text-gray-900 outline-none
   placeholder:text-gray-400
-  focus:border-gray-900 focus:ring-1 focus:ring-gray-900
+  focus:border-gray-500 focus:ring-1 focus:ring-gray-500
 `;
 
 const focusRing =
-  "focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900";
+  "focus:outline-none focus-visible:ring-1 focus-visible:ring-gray-500";
 
 // "21.363411, 106.265561" -> { lat, lng }
 function parseCoords(input: string) {
   const parts = input.split(/[,;\s]+/).filter(Boolean);
+
   if (parts.length !== 2) return null;
 
   const [lat, lng] = parts.map(Number);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return null;
+  }
+
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return null;
+  }
 
   return { lat, lng };
 }
+
 type Props = {
   onFocus: (loc: Place) => void;
 };
@@ -35,7 +43,9 @@ export default function PlaceSettings({ onFocus }: Props) {
   const [coords, setCoords] = useState("");
   const [phone, setPhone] = useState("");
   const [error, setError] = useState("");
+
   const { places, addPlace, removePlace } = usePlaceContext();
+
   const handleAdd = () => {
     const parsed = parseCoords(coords);
 
@@ -63,128 +73,195 @@ export default function PlaceSettings({ onFocus }: Props) {
   };
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)] lg:items-start">
+    <div className="grid w-full max-w-5xl gap-3 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start">
       {/* Form thêm địa điểm */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           handleAdd();
         }}
-        className="space-y-4 rounded-xl border border-gray-200 bg-white p-4 sm:p-5"
+        className="rounded-md border border-gray-200 bg-white"
       >
-        <h3 className="text-sm font-semibold text-gray-900">Thêm địa điểm</h3>
+        <header className="border-b border-gray-200 px-3 py-2.5">
+          <h3 className="text-sm font-semibold text-gray-800">Thêm địa điểm</h3>
+        </header>
 
-        <div>
-          <label htmlFor="place-name" className={labelClass}>
-            Tên
-          </label>
-          <input
-            id="place-name"
-            placeholder="VD: BCHQS"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className={fieldClass}
-          />
-        </div>
+        <div className="space-y-3 p-3">
+          {/* Tên địa điểm */}
+          <div>
+            <label htmlFor="place-name" className={labelClass}>
+              Tên địa điểm
+            </label>
 
-        <div>
-          <label htmlFor="place-coords" className={labelClass}>
-            Tọa độ
-          </label>
-          <input
-            id="place-coords"
-            placeholder="21.363411, 106.265561"
-            value={coords}
-            onChange={(e) => setCoords(e.target.value)}
-            className={`${fieldClass} font-mono`}
-          />
-          <p className="mt-1 text-xs text-gray-500">Nhập dạng: lat, lng</p>
-        </div>
-
-        <div>
-          <label htmlFor="place-phone" className={labelClass}>
-            Số điện thoại
-          </label>
-          <input
-            id="place-phone"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className={fieldClass}
-          />
-        </div>
-        {error && (
-          <div
-            role="alert"
-            className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-          >
-            {error}
+            <input
+              id="place-name"
+              placeholder="VD: BCHQS"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className={fieldClass}
+            />
           </div>
-        )}
 
-        <button
-          type="submit"
-          className={`
-            inline-flex h-9 w-full items-center justify-center rounded-md
-            bg-gray-900 px-4 text-sm font-medium text-white
-            transition-colors hover:bg-gray-800 ${focusRing}
-            focus-visible:ring-offset-2
-          `}
-        >
-          Thêm địa điểm
-        </button>
+          {/* Tọa độ */}
+          <div>
+            <label htmlFor="place-coords" className={labelClass}>
+              Tọa độ (lat, lng)
+            </label>
+
+            <input
+              id="place-coords"
+              placeholder="21.363411, 106.265561"
+              value={coords}
+              onChange={(e) => setCoords(e.target.value)}
+              className={`${fieldClass} font-mono`}
+            />
+          </div>
+
+          {/* Số điện thoại */}
+          <div>
+            <label htmlFor="place-phone" className={labelClass}>
+              Số điện thoại
+            </label>
+
+            <input
+              id="place-phone"
+              type="tel"
+              placeholder="Nhập số điện thoại"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className={fieldClass}
+            />
+          </div>
+
+          {/* Thông báo lỗi */}
+          {error && (
+            <p role="alert" className="text-xs text-red-600">
+              {error}
+            </p>
+          )}
+
+          {/* Nút thêm */}
+          <button
+            type="submit"
+            className={`
+              flex h-8 w-full items-center justify-center gap-1.5
+              rounded bg-gray-800 px-3 text-xs font-medium
+              text-white hover:bg-gray-700 ${focusRing}
+            `}
+          >
+            <Plus size={14} />
+            Thêm địa điểm
+          </button>
+        </div>
       </form>
 
       {/* Danh sách địa điểm */}
-      <section className="overflow-hidden rounded-xl border border-gray-200 bg-white">
-        <header className="flex items-center justify-between border-b border-gray-200 px-4 py-3 sm:px-5">
-          <h3 className="text-sm font-semibold text-gray-900">
+      <section className="min-w-0 overflow-hidden rounded-md border border-gray-200 bg-white">
+        <header className="flex items-center justify-between gap-2 border-b border-gray-200 px-3 py-2.5">
+          <h3 className="text-sm font-semibold text-gray-800">
             Danh sách địa điểm
           </h3>
-          <span className="text-xs tabular-nums text-gray-500">
-            {places.length}
+
+          <span className="shrink-0 text-xs text-gray-500">
+            {places.length} địa điểm
           </span>
         </header>
 
         {places.length === 0 ? (
-          <div className="flex flex-col items-center px-6 py-10 text-center">
-            <MapPin size={24} className="text-gray-400" />
-            <p className="mt-3 text-sm text-gray-500">
-              Chưa có địa điểm nào được thêm
-            </p>
+          <div className="flex flex-col items-center gap-2 px-4 py-8">
+            <MapPin size={20} className="text-gray-400" />
+
+            <p className="text-xs text-gray-500">Chưa có địa điểm nào</p>
           </div>
         ) : (
-          <ul className="divide-y divide-gray-100 p-2">
-            {places.map((loc) => (
-              <li key={loc.id} className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onFocus(loc)}
-                  className={`min-w-0 flex-1 rounded-md px-3 py-2 text-left transition-colors hover:bg-gray-50 ${focusRing}`}
-                >
-                  <p className="truncate text-sm font-medium text-gray-900">
-                    {loc.name}
-                  </p>
-                  <p className="mt-0.5 truncate font-mono text-xs tabular-nums text-gray-500">
-                    {loc.lat}, {loc.lng}
-                  </p>
-                  {loc.phone && (
-                    <p className="truncate text-xs text-gray-500">
-                      {loc.phone}
-                    </p>
-                  )}
-                </button>
+          <div className="max-h-[420px] overflow-auto">
+            <table className="w-full whitespace-nowrap text-left text-xs">
+              {/* Tiêu đề bảng */}
+              <thead className="sticky top-0 z-10 bg-gray-50 text-gray-500">
+                <tr className="border-b border-gray-200">
+                  <th className="w-10 px-3 py-2 font-medium">STT</th>
 
-                <button
-                  type="button"
-                  onClick={() => removePlace(loc.id)}
-                  aria-label={`Xóa ${loc.name}`}
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-900 ${focusRing}`}
-                >
-                  <X size={16} />
-                </button>
-              </li>
-            ))}
-          </ul>
+                  <th className="px-3 py-2 font-medium">Tên địa điểm</th>
+
+                  <th className="px-3 py-2 font-medium">Tọa độ</th>
+
+                  <th className="px-3 py-2 font-medium">SĐT</th>
+
+                  <th className="px-3 py-2 text-center font-medium">
+                    Thao tác
+                  </th>
+                </tr>
+              </thead>
+
+              {/* Nội dung bảng */}
+              <tbody className="divide-y divide-gray-100">
+                {places.map((loc, index) => (
+                  <tr key={loc.id} className="text-gray-700 hover:bg-gray-50">
+                    {/* STT */}
+                    <td className="px-3 py-2 text-gray-400">{index + 1}</td>
+
+                    {/* Tên địa điểm */}
+                    <td className="px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => onFocus(loc)}
+                        className={`font-medium text-gray-800 hover:underline ${focusRing}`}
+                        title={loc.name}
+                      >
+                        {loc.name}
+                      </button>
+                    </td>
+
+                    {/* Tọa độ */}
+                    <td className="px-3 py-2 font-mono tabular-nums">
+                      <div>{loc.lat},</div>
+                      <div>{loc.lng}</div>
+                    </td>
+
+                    {/* Số điện thoại */}
+                    <td className="px-3 py-2">{loc.phone || "—"}</td>
+
+                    {/* Thao tác */}
+                    <td className="px-3 py-2">
+                      <div className="flex items-center justify-center gap-1">
+                        {/* Di chuyển đến địa điểm */}
+                        <button
+                          type="button"
+                          onClick={() => onFocus(loc)}
+                          title="Di chuyển đến địa điểm"
+                          aria-label={`Di chuyển đến ${loc.name}`}
+                          className={`
+                            flex h-7 w-7 items-center justify-center
+                            rounded text-gray-500
+                            hover:bg-gray-200 hover:text-gray-900
+                            ${focusRing}
+                          `}
+                        >
+                          <MapPin size={15} />
+                        </button>
+
+                        {/* Xóa địa điểm */}
+                        <button
+                          type="button"
+                          onClick={() => removePlace(loc.id)}
+                          title="Xóa địa điểm"
+                          aria-label={`Xóa ${loc.name}`}
+                          className={`
+                            flex h-7 w-7 items-center justify-center
+                            rounded text-gray-500
+                            hover:bg-red-50 hover:text-red-600
+                            ${focusRing}
+                          `}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>

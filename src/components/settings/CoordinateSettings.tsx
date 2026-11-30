@@ -15,8 +15,8 @@ type Toast = {
 
 // Ô nhập label hàng / cột
 const inputClass = `
-  h-9 w-full min-w-0 rounded-md border border-gray-300 bg-white px-1
-  text-center text-sm font-semibold text-gray-900 outline-none
+  h-7 w-full min-w-0 rounded-md border border-gray-300 bg-white px-1
+  text-center text-xs font-semibold text-gray-900 outline-none
   placeholder:font-normal placeholder:text-gray-300
   transition-colors
   focus:border-gray-900 focus:ring-1 focus:ring-gray-900
@@ -24,8 +24,8 @@ const inputClass = `
 `;
 
 const btnBase = `
-  inline-flex h-9 items-center justify-center rounded-md px-4
-  text-sm font-medium transition-colors
+  inline-flex h-7 items-center justify-center rounded px-3
+  text-xs font-medium transition-colors
   focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900
   focus-visible:ring-offset-2
   disabled:cursor-not-allowed disabled:opacity-50
@@ -205,11 +205,11 @@ export default function CoordinateSettings({
 
   return (
     <>
-      <section className="w-full overflow-hidden rounded-xl border border-gray-200 bg-white">
+      <section className="w-full max-w-[560px] overflow-hidden rounded-md border border-gray-200 bg-white">
         {/* Header */}
-        <header className="flex items-start gap-3 border-b border-gray-200 px-4 py-3.5 sm:px-5">
-          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-700">
-            <Grid2X2 size={16} />
+        <header className="flex items-start gap-2 border-b border-gray-200 px-3 py-2">
+          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-700">
+            <Grid2X2 size={14} />
           </span>
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-gray-900">
@@ -223,12 +223,12 @@ export default function CoordinateSettings({
         </header>
 
         {/* Editor */}
-        <div className="px-4 py-4 sm:px-5">
+        <div className="p-3">
           {/* Cuộn ngang trên màn hình nhỏ để ô không bị bóp nhỏ */}
           <div className="-mx-1 overflow-x-auto px-1 pb-1">
-            <div className="grid min-w-[640px] grid-cols-[3.5rem_repeat(10,minmax(0,1fr))] gap-1.5">
+            <div className="grid min-w-[510px] grid-cols-[3.25rem_repeat(10,minmax(0,1fr))] gap-1">
               {/* Góc trên trái */}
-              <div className="flex h-9 items-center justify-center text-xs text-gray-400">
+              <div className="flex h-7 items-center justify-center text-[10px] text-gray-400">
                 Hàng / Cột
               </div>
 
@@ -262,13 +262,21 @@ export default function CoordinateSettings({
                         key={`${rowIndex}-${colIndex}`}
                         title={coordinate}
                         className={`
-                          flex h-9 min-w-0 items-center justify-center
-                          overflow-hidden rounded-md bg-gray-50 px-1 text-xs
+                          relative flex h-7 min-w-0 items-center justify-center
+                          rounded bg-gray-50 px-0.5 text-[11px]
                           tabular-nums
                           ${coordinate ? "text-gray-700" : "text-gray-300"}
                         `}
                       >
                         <span className="truncate">{coordinate || "—"}</span>
+
+                        {/* Giao diem hang 5, 6 va cot 4, 5 */}
+                        {rowIndex === 4 && colIndex === 3 && (
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute -bottom-0.5 -right-0.5 z-10 h-4 w-4 translate-x-1/2 translate-y-1/2 rounded-full border-2 border-red-600"
+                          />
+                        )}
                       </div>
                     );
                   })}
@@ -289,7 +297,7 @@ export default function CoordinateSettings({
         </div>
 
         {/* Footer */}
-        <footer className="flex flex-col gap-3 border-t border-gray-200 bg-gray-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-gray-50 px-3 py-2">
           <span className="text-xs tabular-nums text-gray-500">
             {filledCount}/20 label đã nhập
           </span>
