@@ -8,11 +8,12 @@ import {
   type RefObject,
 } from "react";
 
-import type { Map as MapLibreMap } from "maplibre-gl";
+import distance from "@turf/distance";
+import { point as turfPoint } from "@turf/helpers";
+import AircraftInfoPanel from "./AircraftInfoPanel";
+import type { Map as MapLibreMap, MapLayerMouseEvent } from "maplibre-gl";
 
-import { MAP_GRID_CONFIG } from "../../config/map.config";
-
-import { createRoundedRoute } from "../../features/route/route.geometry";
+import { smoothLine } from "../MapTiler/utils/smooth-line";
 
 import type { AirCraft } from "../MapTiler/types/map.types";
 
@@ -24,8 +25,8 @@ import type {
 import {
   clearPlaybackAircraft,
   clearPlaybackTrail,
-  setOriginalRouteVisible,
   updatePlaybackFrames,
+  buildPlaybackWaypoints,
 } from "../MapTiler/playback/playback.layers";
 import { createExercisePlayback } from "../MapTiler/playback/exercise.playback";
 import {
@@ -35,7 +36,6 @@ import {
   resolveStartOffsets,
 } from "../MapTiler/playback/playback.utils";
 import {
-  cloneAircraft,
   createExerciseId,
   defaultExerciseName,
   formatExerciseDate,
@@ -73,6 +73,58 @@ const STATUS_LABEL: Record<PlaybackState["status"], string> = {
 
 const EMPTY_ENTRIES: ExerciseEntry[] = [];
 
+// Keep manually edited scheduling when recording updates aircraft geometry.
+function mergeRecordedEntries(
+  previous: ExerciseEntry[],
+  captured: ExerciseEntry[],
+): ExerciseEntry[] {
+  const byId = new Map(
+    previous.map((entry) => [String(entry.aircraft.id), entry]),
+  );
+  const ids = new Set(captured.map((entry) => String(entry.aircraft.id)));
+  const starts = new Map(
+    resolveStartOffsets(previous, PLAYBACK_SEGMENT_DURATION).map((entry) => [
+      String(entry.aircraft.id),
+      entry.startOffset ?? 0,
+    ]),
+  );
+  return captured.map((entry) => {
+    const old = byId.get(String(entry.aircraft.id));
+    if (!old) return entry;
+    const merged = {
+      ...entry,
+      ...old,
+      aircraft: entry.aircraft,
+      path: entry.path,
+    };
+    if (merged.appearAfter && !ids.has(String(merged.appearAfter.aircraftId))) {
+      return {
+        ...merged,
+        appearAfter: undefined,
+        startOffset:
+          starts.get(String(entry.aircraft.id)) ?? merged.startOffset,
+      };
+    }
+    return merged;
+  });
+}
+
+function canReference(
+  entries: ExerciseEntry[],
+  id: string,
+  target: string,
+): boolean {
+  const visited = new Set([id]);
+  let current: string | undefined = target;
+  while (current !== undefined) {
+    if (visited.has(current)) return false;
+    visited.add(current);
+    current = entries.find((e) => String(e.aircraft.id) === current)
+      ?.appearAfter?.aircraftId;
+  }
+  return true;
+}
+
 const formatPlaybackTime = (milliseconds: number) => {
   const totalSeconds = Math.floor(milliseconds / 1000);
   const minutes = Math.floor(totalSeconds / 60);
@@ -100,7 +152,16 @@ export default function ExercisePanel({
     speedMultiplier: 1,
     aircrafts: [],
   });
-  const { removeAirCraft } = useAirCraftContext();
+  const {
+    removeAirCraft,
+    startRecording: enterRecording,
+    stopRecording: exitRecording,
+    getRecordingEntries,
+    getRecordingElapsed,
+    startPlayback,
+    stopPlayback,
+    isPlayback,
+  } = useAirCraftContext();
   const [isPlaybackPanelOpen, setIsPlaybackPanelOpen] = useState(false);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -119,7 +180,12 @@ export default function ExercisePanel({
 
   // Mỗi lần danh sách đổi thì ghi xuống localStorage
   useEffect(() => {
-    saveExercises(exercises);
+    try {
+      saveExercises(exercises);
+    } catch (error) {
+      console.error(error);
+      window.alert("Khong luu duoc bai tap!");
+    }
   }, [exercises]);
 
   const activeExercise = useMemo(
@@ -154,56 +220,23 @@ export default function ExercisePanel({
 
   const [recordingId, setRecordingId] = useState<string | null>(null);
   const [recElapsed, setRecElapsed] = useState(0);
-  const recordStartRef = useRef(0);
-  // Máy bay không được tự thêm vào bài tập:
-  // đã có sẵn trên bản đồ lúc bắt đầu ghi, hoặc đã bị xóa khỏi bài tập trong lúc ghi
-  const ignoredIdsRef = useRef<Set<string>>(new Set());
   const isRecording = recordingId !== null;
-
-  useEffect(() => {
-    if (!isRecording) return;
-    const id = setInterval(
-      () => setRecElapsed(Date.now() - recordStartRef.current),
-      250,
-    );
-    return () => clearInterval(id);
-  }, [isRecording]);
-
-  // Đang ghi: máy bay mới xuất hiện trên bản đồ -> thêm vào bài tập
-  // (thời điểm xuất hiện = đồng hồ ghi); máy bay đã có thì cập nhật điểm bay mới nhất.
   useEffect(() => {
     if (!recordingId) return;
-
-    const now = Date.now();
-    const offset = now - recordStartRef.current;
-    const ignored = ignoredIdsRef.current;
-    const liveById = new Map(aircraftList.map((a) => [String(a.id), a]));
-
-    updateExercise(recordingId, (ex) => {
-      const known = new Set(
-        ex.entries.map((e: ExerciseEntry) => String(e.aircraft.id)),
-      );
-      let changed = false;
-
-      const next = ex.entries.map((e: ExerciseEntry) => {
-        const live = liveById.get(String(e.aircraft.id));
-        if (!live || live === e.aircraft) return e;
-        changed = true;
-        return { ...e, aircraft: live };
-      });
-
-      for (const aircraft of aircraftList) {
-        const id = String(aircraft.id);
-        if (known.has(id) || ignored.has(id)) continue;
-        next.push({ aircraft, startOffset: offset });
-        changed = true;
-      }
-
-      return changed ? { ...ex, entries: next, updatedAt: now } : ex;
-    });
-  }, [recordingId, aircraftList, updateExercise]);
-
+    const id = setInterval(() => setRecElapsed(getRecordingElapsed()), 250);
+    return () => clearInterval(id);
+  }, [recordingId, getRecordingElapsed]);
+  useEffect(() => {
+    if (!recordingId) return;
+    const captured = getRecordingEntries();
+    updateExercise(recordingId, (ex) => ({
+      ...ex,
+      updatedAt: Date.now(),
+      entries: mergeRecordedEntries(ex.entries, captured),
+    }));
+  }, [recordingId, aircraftList, getRecordingEntries, updateExercise]);
   const startRecording = () => {
+    if (!enterRecording()) return;
     const now = Date.now();
     const exercise: SavedExercise = {
       id: createExerciseId(),
@@ -212,35 +245,20 @@ export default function ExercisePanel({
       updatedAt: now,
       entries: [],
     };
-
-    ignoredIdsRef.current = new Set(aircraftList.map((a) => String(a.id)));
-    recordStartRef.current = now;
-
     setExercises((prev) => [exercise, ...prev]);
     setActiveId(exercise.id);
     setView("detail");
     setRecElapsed(0);
     setRecordingId(exercise.id);
   };
-
   const stopRecording = () => {
     if (!recordingId) return;
-
-    const now = Date.now();
-    const liveById = new Map(aircraftList.map((a) => [String(a.id), a]));
-
-    // Chốt danh sách: chụp bản sao độc lập của từng máy bay
+    const captured = exitRecording();
     updateExercise(recordingId, (ex) => ({
       ...ex,
-      updatedAt: now,
-      entries: ex.entries.map((e: ExerciseEntry) => ({
-        ...e,
-        aircraft: cloneAircraft(
-          liveById.get(String(e.aircraft.id)) ?? e.aircraft,
-        ),
-      })),
+      updatedAt: Date.now(),
+      entries: mergeRecordedEntries(ex.entries, captured),
     }));
-
     setRecordingId(null);
   };
 
@@ -303,7 +321,6 @@ export default function ExercisePanel({
     if (!window.confirm(`Xóa "${label}" khỏi bài tập?`)) return;
 
     // Đang ghi thì không cho tự thêm lại máy bay này
-    ignoredIdsRef.current.add(aircraftId);
 
     const now = Date.now();
     updateExercise(activeExercise.id, (ex) => ({
@@ -325,7 +342,7 @@ export default function ExercisePanel({
             : e,
         ),
     }));
-    removeAirCraft(aircraftId);
+    if (isRecording) removeAirCraft(aircraftId);
   };
 
   // Thời điểm xuất hiện thật sự (ms) của từng máy bay, dùng để hiển thị
@@ -351,24 +368,61 @@ export default function ExercisePanel({
       entries
         .filter((entry: ExerciseEntry) => entry.aircraft.points.length > 0)
         .map((entry: ExerciseEntry) => {
-          const path =
-            entry.aircraft.points.length >= 2
-              ? (createRoundedRoute(
-                  entry.aircraft.points,
-                  MAP_GRID_CONFIG.ROUTE_RADIUS,
-                  MAP_GRID_CONFIG.ROUTE_STEPS,
-                ) as [number, number][])
-              : undefined;
-
-          return {
-            aircraft: entry.aircraft,
-            path,
-            startOffset: entry.startOffset ?? 0,
-            appearAfter: entry.appearAfter,
-          };
+          const coordinates = entry.aircraft.points.map(
+            (point): [number, number] => [point.lng, point.lat],
+          );
+          return { ...entry, path: smoothLine(coordinates, 1.0, 24) };
         }),
     [entries],
   );
+
+  const [selectedPlaybackId, setSelectedPlaybackId] = useState<string | null>(
+    null,
+  );
+  const selectedPlaybackAircraft =
+    playbackEntries.find(
+      ({ aircraft }) => String(aircraft.id) === selectedPlaybackId,
+    )?.aircraft ?? null;
+  const selectedProgress = playbackState.aircrafts.find(
+    (frame) => frame.id === selectedPlaybackId,
+  );
+
+  const displayedAircraft = useMemo(() => {
+    if (!selectedPlaybackAircraft || !selectedProgress) return null;
+    const points = selectedPlaybackAircraft.points;
+    const index = Math.min(
+      selectedProgress.currentPointIndex,
+      points.length - 2,
+    );
+    const speed =
+      selectedProgress.status === "flying" && index >= 0
+        ? distance(
+            turfPoint([points[index].lng, points[index].lat]),
+            turfPoint([points[index + 1].lng, points[index + 1].lat]),
+            { units: "meters" },
+          ) /
+          (PLAYBACK_SEGMENT_DURATION / 1000)
+        : 0;
+    return { ...selectedPlaybackAircraft, speed };
+  }, [selectedPlaybackAircraft, selectedProgress]);
+
+  useEffect(() => {
+    if (!isPlayback) setSelectedPlaybackId(null);
+  }, [isPlayback]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !isPlayback) return;
+    const layer = "aircraft-playback-layer";
+    const click = (event: MapLayerMouseEvent) => {
+      const id = event.features?.[0]?.properties?.id;
+      if (id != null) setSelectedPlaybackId(String(id));
+    };
+    map.on("click", layer, click);
+    return () => {
+      map.off("click", layer, click);
+    };
+  }, [mapRef, mapReady, isPlayback]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -379,9 +433,8 @@ export default function ExercisePanel({
 
     clearPlaybackAircraft(map);
     clearPlaybackTrail(map);
-    setOriginalRouteVisible(map, true);
 
-    if (playbackEntries.length === 0) {
+    if (isRecording || playbackEntries.length === 0) {
       setPlaybackState({
         status: "idle",
         progress: 0,
@@ -395,26 +448,25 @@ export default function ExercisePanel({
     }
 
     // Tạo bộ điều khiển bài tập nhiều máy bay
+    const labels = new Map(
+      playbackEntries.map(({ aircraft: a }) => [
+        String(a.id),
+        `${a.id}  ${a.aircraftCode ?? ""}\n${a.points[0]?.appearanceTime ?? a.appearanceTime ?? ""}  ${a.altitude ?? ""}`,
+      ]),
+    );
+
+    const waypoints = buildPlaybackWaypoints(playbackEntries);
     const controller = createExercisePlayback(playbackEntries, {
       segmentDuration: PLAYBACK_SEGMENT_DURATION, // 30s/chặng, thay cho 10_000
       speedMultiplier: 1,
 
       // Mỗi frame cập nhật toàn bộ máy bay và trail
       onFrame: (frames) => {
-        updatePlaybackFrames(map, frames);
+        updatePlaybackFrames(map, frames, labels, waypoints);
       },
 
       onStateChange: (state) => {
         setPlaybackState(state);
-      },
-
-      onComplete: () => {
-        // Khi hoàn thành:
-        // - Ẩn tất cả máy bay playback
-        // - Giữ lại toàn bộ trail
-        // - Ẩn đường bay gốc
-        clearPlaybackAircraft(map);
-        setOriginalRouteVisible(map, false);
       },
     });
 
@@ -423,6 +475,7 @@ export default function ExercisePanel({
 
     return () => {
       controller.stop();
+      stopPlayback();
 
       if (playbackRef.current === controller) {
         playbackRef.current = null;
@@ -433,10 +486,9 @@ export default function ExercisePanel({
       if (mapRef.current === map) {
         clearPlaybackAircraft(map);
         clearPlaybackTrail(map);
-        setOriginalRouteVisible(map, true);
       }
     };
-  }, [mapRef, mapReady, playbackEntries]);
+  }, [mapRef, mapReady, playbackEntries, stopPlayback, isRecording]);
 
   // ======================================
   // RENDER
@@ -457,7 +509,7 @@ export default function ExercisePanel({
   ).length;
 
   const hasPlaybackRoute = entries.some(
-    (entry: ExerciseEntry) => entry.aircraft.points.length >= 2,
+    (entry: ExerciseEntry) => entry.aircraft.points.length >= 1,
   );
 
   // ===== SEEK TRÊN THANH PROGRESS =====
@@ -486,7 +538,7 @@ export default function ExercisePanel({
   };
 
   const seekTo = (ratio: number) => {
-    if (mapRef.current) setOriginalRouteVisible(mapRef.current, false);
+    if (!isPlayback && !startPlayback()) return;
     playbackRef.current?.seekTo(ratio);
   };
 
@@ -719,13 +771,19 @@ export default function ExercisePanel({
                             others={entries
                               .filter(
                                 (e: ExerciseEntry) =>
-                                  String(e.aircraft.id) !== id,
+                                  String(e.aircraft.id) !== id &&
+                                  canReference(
+                                    entries,
+                                    id,
+                                    String(e.aircraft.id),
+                                  ),
                               )
                               .map((e: ExerciseEntry) => ({
                                 id: String(e.aircraft.id),
                                 label: e.aircraft.name ?? String(e.aircraft.id),
                               }))}
                             onChange={(patch) => updateEntry(id, patch)}
+                            disabled={isPlayback}
                             onRemove={() => removeAircraft(id, label)}
                           />
                         );
@@ -769,9 +827,11 @@ export default function ExercisePanel({
                       type="button"
                       disabled={!hasPlaybackRoute || isRecording}
                       onClick={() => {
-                        if (mapRef.current) {
-                          setOriginalRouteVisible(mapRef.current, false);
-                        }
+                        if (
+                          !playbackRef.current ||
+                          (!isPlayback && !startPlayback())
+                        )
+                          return;
 
                         if (playbackState.status === "paused") {
                           playbackRef.current?.resume();
@@ -798,11 +858,11 @@ export default function ExercisePanel({
                       disabled={playbackAircraftCount === 0}
                       onClick={() => {
                         playbackRef.current?.stop();
+                        stopPlayback();
 
                         if (mapRef.current) {
                           clearPlaybackAircraft(mapRef.current);
                           clearPlaybackTrail(mapRef.current);
-                          setOriginalRouteVisible(mapRef.current, true);
                         }
                       }}
                       className="rounded bg-gray-700 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40"
@@ -814,9 +874,11 @@ export default function ExercisePanel({
                       type="button"
                       disabled={!hasPlaybackRoute || isRecording}
                       onClick={() => {
-                        if (mapRef.current) {
-                          setOriginalRouteVisible(mapRef.current, false);
-                        }
+                        if (
+                          !playbackRef.current ||
+                          (!isPlayback && !startPlayback())
+                        )
+                          return;
 
                         playbackRef.current?.replay();
                       }}
@@ -903,7 +965,35 @@ export default function ExercisePanel({
       )}
     </>
   );
-  return toolbarSlot ? createPortal(content, toolbarSlot) : null;
+  return (
+    <>
+      {toolbarSlot && createPortal(content, toolbarSlot)}
+      {isPlayback &&
+        selectedPlaybackAircraft &&
+        selectedProgress &&
+        selectedProgress.status !== "waiting" && (
+          <div className="pointer-events-auto absolute bottom-20 right-12 z-[1100] max-w-[85vw]">
+            <div className="mb-1 flex items-center justify-between rounded border border-gray-300 bg-white px-2 py-1 text-xs">
+              <span>
+                Bài tập ·{" "}
+                {selectedProgress.status === "completed"
+                  ? "Hoàn thành"
+                  : "Đang bay"}{" "}
+                · {Math.round(selectedProgress.progress * 100)}%
+              </span>
+              <button
+                type="button"
+                aria-label="Đóng thông tin"
+                onClick={() => setSelectedPlaybackId(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <AircraftInfoPanel aircraft={displayedAircraft} />
+          </div>
+        )}
+    </>
+  );
 }
 
 // ======================================
@@ -917,6 +1007,7 @@ type AppearRowProps = {
   others: { id: string; label: string }[];
   onChange: (patch: Partial<Omit<ExerciseEntry, "aircraft">>) => void;
   onRemove: () => void;
+  disabled: boolean;
 };
 
 function AppearRow({
@@ -926,12 +1017,16 @@ function AppearRow({
   others,
   onChange,
   onRemove,
+  disabled,
 }: AppearRowProps) {
   const rule = entry.appearAfter;
   const mode = rule ? "after" : "minute";
 
   return (
-    <div className="flex flex-col gap-1 rounded bg-slate-50 p-1.5 text-xs text-slate-700">
+    <fieldset
+      disabled={disabled}
+      className="flex min-w-0 flex-col gap-1 rounded bg-slate-50 p-1.5 text-xs text-slate-700"
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
         <span className="shrink-0 tabular-nums text-slate-500">
@@ -994,6 +1089,12 @@ function AppearRow({
               min={0}
               step={1}
               defaultValue={rule.pointIndex}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
               onBlur={(e) =>
                 onChange({
                   appearAfter: {
@@ -1014,17 +1115,27 @@ function AppearRow({
             key={entry.startOffset ?? 0}
             type="number"
             min={0}
-            step={0.5}
+            step="any"
             defaultValue={msToMinutes(entry.startOffset ?? 0)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
             onBlur={(e) =>
               onChange({
-                startOffset: Math.round((Number(e.target.value) || 0) * 60_000),
+                startOffset: Math.max(
+                  0,
+                  Math.round((Number(e.target.value) || 0) * 60_000),
+                ),
+                appearAfter: undefined,
               })
             }
             className="w-16 rounded border border-slate-200 px-1.5 py-0.5 text-right text-xs outline-none focus:border-blue-400"
           />
         )}
       </div>
-    </div>
+    </fieldset>
   );
 }

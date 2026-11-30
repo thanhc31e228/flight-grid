@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { ReactNode, useState } from "react";
 import { ChevronDown } from "lucide-react";
 
 import type { AirCraft } from "../MapTiler/types/map.types";
+import AnimatedSpeed from "../AnimatedSpeed";
 
 // Định dạng thời gian xuất hiện
 function formatAppearanceTime(value?: string) {
@@ -35,13 +36,13 @@ type Props = {
 };
 
 // Một dòng thông tin
-function Row({ label, value }: { label: string; value?: string | null }) {
+function Row({ label, value }: { label: string; value?: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3 py-1">
       <span className="shrink-0 text-xs text-gray-500">{label}</span>
 
       <span className="min-w-0 break-words text-right text-xs font-medium tabular-nums text-gray-900">
-        {value || "—"}
+        {value ?? "—"}
       </span>
     </div>
   );
@@ -105,7 +106,10 @@ export default function AircraftInfoPanel({ aircraft }: Props) {
             value={formatAppearanceTime(aircraft.appearanceTime)}
           />
 
-          <Row label="Tốc độ" value={formatSpeed(aircraft.speed)} />
+          <Row
+            label="Tốc độ"
+            value={<AnimatedSpeed key={aircraft.id} speed={aircraft.speed} />}
+          />
 
           <Row label="Số tọa độ" value={String(aircraft.points.length)} />
 

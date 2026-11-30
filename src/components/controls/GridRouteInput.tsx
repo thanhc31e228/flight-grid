@@ -51,8 +51,14 @@ export default function GridRouteInput({ gridIndex }: Props) {
     addPoint,
     getLastPoint,
     undoPoint,
+    isRecording,
+    isPlayback,
   } = useAirCraftContext();
   const handleSubmit = () => {
+    if (isPlayback) {
+      setError("Khong the chinh sua khi dang phat!");
+      return;
+    }
     setError("");
     setNotice("");
     try {
@@ -97,7 +103,7 @@ export default function GridRouteInput({ gridIndex }: Props) {
       }
 
       // Kiểm tra kết nối WebSocket
-      if (!aircraftService.isConnected()) {
+      if (!isRecording && !aircraftService.isConnected()) {
         setError("WebSocket chưa kết nối!");
         return;
       }
@@ -536,7 +542,7 @@ export default function GridRouteInput({ gridIndex }: Props) {
                       disabled={!canUndo}
                       onClick={() => {
                         if (!canUndo) return;
-                        if (!aircraftService.isConnected()) {
+                        if (!isRecording && !aircraftService.isConnected()) {
                           setHistoryError("WebSocket chưa kết nối!");
                           return;
                         }

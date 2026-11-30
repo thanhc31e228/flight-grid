@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   Map as MapLibreMap,
   NavigationControl,
-  GeoJSONSource,
   setWorkerUrl,
   type MapMouseEvent,
   type ErrorEvent,
@@ -16,8 +15,6 @@ import { MAP_CONFIG, MAP_GRID_CONFIG } from "../../config/map.config";
 import { registerMapEvents } from "./MapEvents";
 
 import { registerWaypointHoverEvents } from "./MapHoverEvents";
-
-import { createRoundedRoute } from "../../features/route/route.geometry";
 
 import type { GridCell, AirCraft } from "../MapTiler/types/map.types";
 
@@ -304,6 +301,12 @@ export default function MapView({
   const selectedAircraftIdRef = useRef<string | null>(selectedAircraftId);
 
   const addPointRef = useRef(addPoint);
+  const getLastPointRef = useRef(getLastPoint);
+  const commitGridSelectedRef = useRef(commitGridSelected);
+  useEffect(() => {
+    getLastPointRef.current = getLastPoint;
+    commitGridSelectedRef.current = commitGridSelected;
+  }, [getLastPoint, commitGridSelected]);
 
   const gridLabelsRef = useRef<string[]>(gridLabels);
 
@@ -315,7 +318,7 @@ export default function MapView({
 
   useEffect(() => {
     aircraftsRef.current = aircraftList;
-  }, [aircraftList]);
+  }, [aircraftList, mapReady]);
 
   useEffect(() => {
     selectedAircraftIdRef.current = selectedAircraftId;
@@ -360,9 +363,9 @@ export default function MapView({
   // UPDATE GRID LABELS
   // ======================================
   useEffect(() => {
-    if (!mapRef.current) return;
+    if (!mapRef.current || !mapReady) return;
     updateWaypoints(mapRef.current, aircraftList, setAircraftSelected);
-  }, [aircraftList, setAircraftSelected]);
+  }, [aircraftList, setAircraftSelected, mapReady]);
   useEffect(() => {
     const map = mapRef.current;
 
@@ -374,12 +377,6 @@ export default function MapView({
   // ======================================
   // UPDATE AIRCRAFT ROUTES
   // ======================================
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
-    updateAircraftRoutes(map, aircraftList);
-  }, [aircraftList]);
 
   // ======================================
   // HANDLE GRID CONTEXT MENU
@@ -477,7 +474,7 @@ export default function MapView({
       // Đồng bộ dữ liệu mới nhất.
       updateGridLabels(map, gridLabelsRef.current);
 
-      updateAircraftRoutes(map, aircraftsRef.current);
+      updateWaypoints(map, aircraftsRef.current, setAircraftSelected);
 
       // Đăng ký hover.
       cleanupHover = registerWaypointHoverEvents(map);
@@ -489,8 +486,8 @@ export default function MapView({
           return addPointRef.current(aircraftId, point);
         },
         () => selectedAircraftIdRef.current,
-        getLastPoint,
-        commitGridSelected,
+        (id) => getLastPointRef.current(id),
+        (grid) => commitGridSelectedRef.current(grid),
         // Lấy máy bay theo ID
         (aircraftId) => {
           return aircraftsRef.current.find(
@@ -550,7 +547,7 @@ export default function MapView({
         mapRef.current = null;
       }
     };
-  }, [getLastPoint, commitGridSelected]);
+  }, []);
   return (
     <div className="relative h-full w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full bg-gray-100" />
@@ -562,82 +559,4 @@ export default function MapView({
       />
     </div>
   );
-}
-
-// ======================================
-// UPDATE AIRCRAFT ROUTES
-// ======================================
-
-function updateAircraftRoutes(map: MapLibreMap, aircrafts: AirCraft[]) {
-  const routeSource = map.getSource("route-source") as
-    | GeoJSONSource
-    | undefined;
-
-  const pointsSource = map.getSource("points-source") as
-    | GeoJSONSource
-    | undefined;
-
-  if (!routeSource || !pointsSource) return;
-
-  // ======================================
-  // ROUTES GEOJSON
-  // Mỗi máy bay là một LineString riêng.
-  // ======================================
-  routeSource.setData({
-    type: "FeatureCollection",
-
-    features: aircrafts
-      .filter((aircraft) => aircraft.points.length >= 2)
-      .map((aircraft) => ({
-        type: "Feature" as const,
-
-        properties: {
-          aircraftId: aircraft.id,
-          name: aircraft.name,
-          color: aircraft.color,
-        },
-
-        geometry: {
-          type: "LineString" as const,
-
-          coordinates: createRoundedRoute(
-            aircraft.points,
-            MAP_GRID_CONFIG.ROUTE_RADIUS,
-            MAP_GRID_CONFIG.ROUTE_STEPS,
-          ),
-        },
-      })),
-  });
-
-  // ======================================
-  // WAYPOINTS GEOJSON
-  // Mỗi điểm thuộc về một máy bay.
-  // ======================================
-
-  pointsSource.setData({
-    type: "FeatureCollection",
-
-    features: aircrafts.flatMap((aircraft) =>
-      aircraft.points.map((point, index) => ({
-        type: "Feature" as const,
-
-        properties: {
-          aircraftId: aircraft.id,
-          aircraftName: aircraft.name,
-          color: aircraft.color,
-
-          index: index + 1,
-
-          lng: point.lng,
-          lat: point.lat,
-        },
-
-        geometry: {
-          type: "Point" as const,
-
-          coordinates: [point.lng, point.lat] as [number, number],
-        },
-      })),
-    ),
-  });
 }
