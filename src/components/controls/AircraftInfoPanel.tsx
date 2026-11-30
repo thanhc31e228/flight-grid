@@ -24,13 +24,6 @@ function formatAltitude(value?: string) {
   return `${value}`;
 }
 
-// Định dạng tốc độ
-function formatSpeed(value?: number) {
-  if (value === undefined || value === null) return null;
-
-  return `${(value * 3.6).toFixed(0)} km/h`;
-}
-
 type Props = {
   aircraft: AirCraft | null;
 };
