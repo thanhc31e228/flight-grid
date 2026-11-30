@@ -100,7 +100,7 @@ export default function ExercisePanel({
     speedMultiplier: 1,
     aircrafts: [],
   });
-  const { aircrafts, removeAirCraft } = useAirCraftContext();
+  const { removeAirCraft } = useAirCraftContext();
   const [isPlaybackPanelOpen, setIsPlaybackPanelOpen] = useState(false);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {

@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { SettingsMenu } from "../../types/settings";
-import { SETTINGS_MENU_ITEMS } from "./settings.menu";
 import CoordinateSettings from "./CoordinateSettings";
 import PlaceSettings from "./PlaceSettings";
 import CenterSettings from "./CenterSettings";
