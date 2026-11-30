@@ -377,14 +377,7 @@ export default function MapTiler() {
               </div>
 
               {/* Toàn bộ nội dung cuộn tại đây */}
-              <div
-                className="
-        pointer-events-auto min-h-0 flex-1
-        overflow-x-hidden overflow-y-auto
-        overscroll-contain
-        [scrollbar-width:thin]
-      "
-              >
+              <div className="pointer-events-auto min-h-0 flex-1 overflow-hidden">
                 <MapControlPanel gridIndex={gridIndex} />
               </div>
             </div>
