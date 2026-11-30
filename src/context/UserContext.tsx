@@ -54,6 +54,8 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
 
   const clearUser = () => {
     localStorage.removeItem("accessToken");
+    localStorage.removeItem("refreshToken");
+
     setUser(null);
   };
 

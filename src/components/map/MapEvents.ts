@@ -17,7 +17,6 @@ import type {
 
 import type { AirCraft, Point } from "../MapTiler/types/map.types";
 import type { GridSType } from "../../context/MapContext";
-import { aircraftService } from "../../services/aircraft.service";
 
 export const GRID_LAYERS = [
   "grid-level-3-fill",

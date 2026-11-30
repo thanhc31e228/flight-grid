@@ -50,7 +50,6 @@ import type { PlaybackController } from "../MapTiler/playback/playback.types";
 import { addPlaybackLayer } from "../MapTiler/playback/playback.layers";
 
 import ExercisePanel from "../controls/ExercisePanel";
-import { useAircraftSocket } from "../../hooks/useAircraftSocket";
 import { useUser } from "../../context/UserContext";
 
 // ======================================
@@ -114,11 +113,8 @@ export default function MapView({
     addPoint,
     getLastPoint,
     setAircraftSelected,
-    undoPoint,
-    clearPoints,
     setSelectedAircraftId,
     aircraftSelected,
-    addAircraft,
   } = useAirCraftContext();
 
   const {
@@ -555,51 +551,6 @@ export default function MapView({
       }
     };
   }, [getLastPoint, commitGridSelected]);
-  // useEffect(() => {
-  //   webSocketService.connect((event) => {
-  //     console.log("Realtime event:", event);
-
-  //     switch (event.type) {
-  //       case "AIRCRAFT_CREATED":
-  //         // Thêm máy bay vào Context
-  //         break;
-
-  //       case "WAYPOINT_ADDED":
-  //         // Thêm waypoint vào máy bay tương ứng
-  //         break;
-
-  //       case "ROUTE_UPDATED":
-  //         // Cập nhật đường bay
-  //         break;
-
-  //       case "AIRCRAFT_DELETED":
-  //         // Xóa máy bay
-  //         break;
-  //     }
-  //   });
-
-  //   return () => {
-  //     webSocketService.disconnect();
-  //   };
-  // }, []);
-
-  // useAircraftSocket({
-  //   onAddAircraft: (aircraft) => {
-  //     addAircraft(aircraft);
-  //   },
-
-  //   onAddPoint: (aircraftId, point) => {
-  //     addPoint(aircraftId, point);
-  //   },
-
-  //   onUndoPoint: (aircraftId) => {
-  //     undoPoint(aircraftId);
-  //   },
-
-  //   onClearPoints: (aircraftId) => {
-  //     clearPoints(aircraftId);
-  //   },
-  // });
   return (
     <div className="relative h-full w-full overflow-hidden rounded-lg">
       <div

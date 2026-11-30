@@ -5,7 +5,7 @@ import { getGridCenter } from "../../features/grid/grid.geometry";
 import { AirCraft, Point } from "../MapTiler/types/map.types";
 import { useAirCraftContext } from "../../context/MakerContext";
 import { useUser } from "../../context/UserContext";
-import { aircraftService } from "../../services/aircraft.service";
+import { aircraftService } from "../../services/aircraft/aircraft.service";
 
 type Props = {
   gridIndex: Map<string, GridFeature>;

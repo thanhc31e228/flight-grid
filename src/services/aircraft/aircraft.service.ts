@@ -1,9 +1,9 @@
-import { websocketService } from "./websocket.service";
+import { websocketService } from "../websocket.service";
 
 import type {
   AircraftAction,
   AircraftEvent,
-} from "../types/aircraft-event.type";
+} from "../../types/aircraft-event.type";
 
 class AircraftService {
   private readonly senderId =

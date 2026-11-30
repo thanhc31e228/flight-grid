@@ -8,7 +8,7 @@ import { point as turfPoint } from "@turf/helpers";
 import { getAircraftColor } from "../utils/aircraft-color";
 import { useUser } from "../context/UserContext";
 
-import { aircraftService } from "../services/aircraft.service";
+import { aircraftService } from "../services/aircraft/aircraft.service";
 import { AircraftAction } from "../types/aircraft-event.type";
 import { useAircraftSocket } from "./useAircraftSocket";
 export type CreateAircraftInput = Omit<

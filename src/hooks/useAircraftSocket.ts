@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { aircraftService } from "../services/aircraft.service";
+import { aircraftService } from "../services/aircraft/aircraft.service";
 
 import type { AircraftAction } from "../types/aircraft-event.type";
 

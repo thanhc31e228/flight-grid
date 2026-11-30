@@ -1,20 +1,45 @@
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+
 import MapTiler from "./app/MapTiler";
+
 import MakerProvider from "./context/MakerContext";
 import MapProvider from "./context/MapContext";
 import { PlaceProvider } from "./context/PlaceContext";
-import { UserProvider } from "./context/UserContext";
+import { UserProvider, useUser } from "./context/UserContext";
+import LoginPage from "./components/pages/LoginPage";
+
+function ProtectedMap() {
+  const { user } = useUser();
+
+  // Chưa đăng nhập hoặc token không hợp lệ
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return (
+    <MapProvider>
+      <MakerProvider>
+        <PlaceProvider>
+          <MapTiler />
+        </PlaceProvider>
+      </MakerProvider>
+    </MapProvider>
+  );
+}
 
 function App() {
   return (
-    <UserProvider>
-      <MapProvider>
-        <MakerProvider>
-          <PlaceProvider>
-            <MapTiler />
-          </PlaceProvider>
-        </MakerProvider>
-      </MapProvider>
-    </UserProvider>
+    <BrowserRouter>
+      <UserProvider>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+
+          <Route path="/" element={<ProtectedMap />} />
+
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </UserProvider>
+    </BrowserRouter>
   );
 }
 
