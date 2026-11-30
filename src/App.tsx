@@ -1,6 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
-import MapTiler from "./app/MapTiler";
+import MapTiler from "./components/controls/MapTiler";
 
 import MakerProvider from "./context/MakerContext";
 import MapProvider from "./context/MapContext";

@@ -1,30 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import MapView from "../components/map/MapView";
-import MapControlPanel from "../components/controls/MapControlPanel";
+import MapView from "../map/MapView";
+import MapControlPanel from "./MapControlPanel";
 
-import { createLevel3Index } from "../features/grid/grid.index";
+import { createLevel3Index } from "../../features/grid/grid.index";
 
-import "../styles/map.css";
+// import "../styles/map.css";
 
-import type { GridCell } from "../components/MapTiler/types/map.types";
-import { useAirCraftContext } from "../context/MakerContext";
-import MeasurementBar from "../components/controls/MeasurementBar";
-import { setPick, usePick } from "../components/MapTiler/utils/pick.store";
-import {
-  SIDE_CONFIG,
-  type AircraftSide,
-} from "../components/controls/factory/aircraft.factory";
-import NewAircraftForm from "../components/controls/NewAircraftForm";
-import { Place } from "../features/places/place.types";
-import SettingsPage from "../components/settings/SettingsPage";
-import { usePlaceContext } from "../context/PlaceContext";
-import LayerToggleMenu, {
-  LayerVisibility,
-} from "../components/map/MapLayersMenu";
-import AircraftInfoPanel from "../components/controls/AircraftInfoPanel";
-import { calculateSpeed } from "../utils/calFunc";
-import PlaceInfoPanel from "../components/controls/PlaceInfoPanel";
+import type { GridCell } from "../MapTiler/types/map.types";
+import { useAirCraftContext } from "../../context/MakerContext";
+import MeasurementBar from "./MeasurementBar";
+import { setPick, usePick } from "../MapTiler/utils/pick.store";
+import { SIDE_CONFIG, type AircraftSide } from "./factory/aircraft.factory";
+import NewAircraftForm from "./NewAircraftForm";
+import { Place } from "../../features/places/place.types";
+import SettingsPage from "../settings/SettingsPage";
+import { usePlaceContext } from "../../context/PlaceContext";
+import LayerToggleMenu, { LayerVisibility } from "../map/MapLayersMenu";
+import MapTools from "./MapTools";
+import SystemOverview from "./SystemOverview";
+import { useMapContext } from "../../context/MapContext";
+import { calculateSpeed } from "../../utils/calFunc";
+import PlaceInfoPanel from "./PlaceInfoPanel";
 
 export default function MapTiler() {
   const {
@@ -39,6 +36,7 @@ export default function MapTiler() {
   // Danh sách tọa độ mặc định
   // Danh sách địa điểm
   const { places, placeSelected } = usePlaceContext();
+  const { baseCoordinates } = useMapContext();
 
   // Đóng/mở panel địa điểm
 
@@ -241,9 +239,21 @@ export default function MapTiler() {
     // }
   };
 
-  // Chọn máy bay
-  const handleSelectAircraft = (aircraftId: string) => {
-    setSelectedAircraftId(aircraftId);
+  const lastPoint = aircraftSelected?.points.at(-1);
+  const handleCenterMap = () => {
+    setFocusTarget({
+      lng: baseCoordinates[0],
+      lat: baseCoordinates[1],
+      nonce: Date.now(),
+    });
+  };
+  const handleFocusAircraft = () => {
+    if (!lastPoint) return;
+    setFocusTarget({
+      lng: lastPoint.lng,
+      lat: lastPoint.lat,
+      nonce: Date.now(),
+    });
   };
 
   // Đóng context menu khi nhấn Escape
@@ -404,51 +414,11 @@ export default function MapTiler() {
                 />
               </div>
 
-              {/* Chọn tốp máy bay */}
-              <div
-                className={`${SURFACE} flex shrink-0 items-center gap-2 px-2 h-8`}
-              >
-                <span className="whitespace-nowrap pl-1 text-sm font-semibold text-slate-600">
-                  Tốp
-                </span>
-
-                <select
-                  value={selectedAircraftId ?? ""}
-                  onChange={(event) => handleSelectAircraft(event.target.value)}
-                  disabled={aircrafts.length === 0}
-                  className="
-                  min-w-0 max-w-[160px] cursor-pointer truncate
-                  rounded-lg border border-slate-200 bg-white
-                  px-3 py-1.5 text-sm font-medium text-slate-700
-                  outline-none transition
-                  hover:border-gray-400
-                  focus:border-gray-500 focus:ring-1 focus:ring-gray-300
-                  disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400
-                "
-                >
-                  {aircrafts.length === 0 ? (
-                    <option value="">Chưa có tốp nào</option>
-                  ) : (
-                    aircrafts.map((aircraft) => (
-                      <option key={aircraft.id} value={aircraft.id}>
-                        {aircraft.id}
-                      </option>
-                    ))
-                  )}
-                </select>
-
-                {selectedAircraftId && (
-                  <span
-                    className="mr-1 h-3 w-3 shrink-0 rounded-full shadow-sm ring-2 ring-white"
-                    style={{
-                      backgroundColor:
-                        aircrafts.find(
-                          (aircraft) => aircraft.id === selectedAircraftId,
-                        )?.color ?? "#999",
-                    }}
-                  />
-                )}
-              </div>
+              <MapTools
+                onCenter={handleCenterMap}
+                onFocusAircraft={handleFocusAircraft}
+                canFocusAircraft={!!lastPoint}
+              />
             </div>
 
             {/* ---- Hàng dưới: menu lớp (trái) | các panel thông tin (phải) ----
@@ -458,7 +428,7 @@ export default function MapTiler() {
               <span />
               <div className="pointer-events-none flex max-h-full min-h-0 min-w-0 max-w-full flex-col items-end gap-3 overflow-x-hidden overflow-y-auto custom-scrollbar [&>*]:max-w-full">
                 <PlaceInfoPanel place={placeSelected} />
-                <AircraftInfoPanel aircraft={aircraftSelected} />
+                <SystemOverview />
               </div>
             </div>
           </div>
