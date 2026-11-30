@@ -1,24 +1,47 @@
 import { useAirCraftContext } from "../../context/MakerContext";
+import { useUser } from "../../context/UserContext";
+import { aircraftService } from "../../services/aircraft.service";
 
 export default function RouteControls() {
+  const { user } = useUser();
+
   const { aircrafts, selectedAircraftId, undoPoint, clearPoints } =
     useAirCraftContext();
 
-  // Số waypoint của Tốp đang chọn
-  const count =
-    aircrafts.find((item) => item.id === selectedAircraftId)?.points.length ??
-    0;
+  // Tốp đang được chọn
+  const selectedAircraft = aircrafts.find(
+    (item) => item.id === selectedAircraftId,
+  );
 
-  const disabled = !selectedAircraftId || count === 0;
+  // Số waypoint
+  const count = selectedAircraft?.points.length ?? 0;
+
+  // Kiểm tra quyền sở hữu
+  const isOwner =
+    !!user && !!selectedAircraft && selectedAircraft.createdBy === user.userId;
+
+  const disabled = !selectedAircraft || count === 0 || !isOwner;
+
+  // ======================================
+  // HOÀN TÁC
+  // ======================================
 
   const handleUndo = () => {
-    if (disabled || !selectedAircraftId) return;
-    undoPoint(selectedAircraftId);
+    if (disabled || !selectedAircraft || !user) return;
+
+    // Cập nhật local
+    undoPoint(selectedAircraft.id);
   };
 
+  // ======================================
+  // XÓA TẤT CẢ
+  // ======================================
+
   const handleClear = () => {
-    if (disabled || !selectedAircraftId) return;
-    clearPoints(selectedAircraftId);
+    if (disabled || !selectedAircraft || !user) return;
+
+    // Cập nhật local
+    clearPoints(selectedAircraft.id);
   };
 
   return (
@@ -27,6 +50,11 @@ export default function RouteControls() {
         type="button"
         onClick={handleUndo}
         disabled={disabled}
+        title={
+          selectedAircraft && !isOwner
+            ? "Bạn không có quyền chỉnh sửa Tốp này"
+            : "Hoàn tác tọa độ cuối cùng"
+        }
         className="
           flex h-9 items-center justify-center gap-2 rounded-md
           border border-gray-300 bg-white px-3
@@ -46,6 +74,11 @@ export default function RouteControls() {
         type="button"
         onClick={handleClear}
         disabled={disabled}
+        title={
+          selectedAircraft && !isOwner
+            ? "Bạn không có quyền chỉnh sửa Tốp này"
+            : "Xóa tất cả tọa độ"
+        }
         className="
           flex h-9 items-center justify-center gap-2 rounded-md
           border border-gray-300 bg-white px-3

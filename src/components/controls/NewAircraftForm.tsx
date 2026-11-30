@@ -4,8 +4,6 @@ import type { AircraftSide } from "./factory/aircraft.factory";
 import { useAirCraftContext } from "../../context/MakerContext";
 import { useMapContext } from "../../context/MapContext";
 import { usePick } from "../MapTiler/utils/pick.store";
-import { aircraftService } from "../../services/aircraft.service";
-import { useUser } from "../../context/UserContext";
 
 const SIDE_LABEL: Record<AircraftSide, string> = {
   friendly: "ta",
@@ -15,14 +13,17 @@ const SIDE_LABEL: Record<AircraftSide, string> = {
 // Lấy giờ hiện tại theo local time, định dạng HHmm
 function getCurrentTime(): string {
   const now = new Date();
+
   const hours = String(now.getHours()).padStart(2, "0");
   const minutes = String(now.getMinutes()).padStart(2, "0");
+
   return `${hours}${minutes}`;
 }
 
 // Chuẩn hóa thành 4 số HHmm
 function normalizeTime(value: string): string {
   const digits = value.replace(/\D/g, "").slice(0, 4);
+
   return digits.padStart(4, "0");
 }
 
@@ -32,10 +33,13 @@ type Props = {
 };
 
 export default function NewAircraftForm({ side, onBack }: Props) {
-  const { addAircraft, setAircraftSelected } = useAirCraftContext();
+  const { addAircraft, setAircraftSelected, getAircraftById } =
+    useAirCraftContext();
+
   const { gridSelected } = useMapContext();
+
   const pick = usePick();
-  const { user } = useUser();
+
   const [form, setForm] = useState({
     id: "",
     aircraftCode: "",
@@ -51,15 +55,14 @@ export default function NewAircraftForm({ side, onBack }: Props) {
         value = value.replace(/\D/g, "").slice(0, 4);
       }
 
-      setForm((prev) => ({ ...prev, [field]: value }));
+      setForm((prev) => ({
+        ...prev,
+        [field]: value,
+      }));
     };
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!user) {
-      alert("Vui lòng đăng nhập!");
-      return;
-    }
 
     const id = form.id.trim();
 
@@ -74,6 +77,14 @@ export default function NewAircraftForm({ side, onBack }: Props) {
           ? "ID máy bay địch phải bắt đầu bằng số 4!"
           : "ID máy bay ta phải bắt đầu bằng số 5!",
       );
+
+      return;
+    }
+
+    // Kiểm tra ID trùng để hiển thị thông báo chính xác
+    if (getAircraftById(id)) {
+      alert("ID máy bay đã tồn tại!");
+
       return;
     }
 
@@ -82,21 +93,34 @@ export default function NewAircraftForm({ side, onBack }: Props) {
       ? normalizeTime(form.appearanceTime)
       : getCurrentTime();
 
-    // Bắt buộc phải chọn điểm trên bản đồ trước khi thêm máy bay
+    // Bắt buộc chọn điểm xuất hiện
     if (!pick) {
       alert("Vui lòng chọn điểm xuất hiện trên bản đồ!");
+
       return;
     }
 
-    // Thêm aircraft
+    // =========================================
+    // TẠO MÁY BAY
+    //
+    // Context tự động:
+    // - Kiểm tra đăng nhập
+    // - Kiểm tra ID trùng
+    // - Gán createdBy
+    // - Gán createdByUsername
+    // - Gán màu
+    // - Kiểm tra kết nối WebSocket
+    // - Gửi WebSocket
+    // - Cập nhật state
+    // =========================================
+
     const result = addAircraft({
       id,
       name: id,
       aircraftCode: form.aircraftCode.trim() || "chưa xác định",
       altitude: form.altitude.trim() || "chưa xác định",
       appearanceTime,
-      createdBy: user.userId,
-      createdByUsername: user.username,
+
       points: [
         {
           lng: pick.lng,
@@ -106,19 +130,20 @@ export default function NewAircraftForm({ side, onBack }: Props) {
         },
       ],
     });
-    // ID trùng
+
+    // Không thành công thì giữ nguyên form
     if (!result) {
-      alert("ID máy bay đã tồn tại!");
+      alert(
+        "Không thể tạo máy bay! Vui lòng kiểm tra đăng nhập và kết nối WebSocket.",
+      );
+
       return;
     }
 
-    // ===== BỔ SUNG WEBSOCKET =====
-    aircraftService.addAircraft(result);
-    // =============================
-
+    // Chọn máy bay vừa tạo
     setAircraftSelected(result);
 
-    // Thành công → đóng form
+    // Đóng form
     onBack();
   };
 

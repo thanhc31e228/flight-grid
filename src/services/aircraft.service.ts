@@ -1,69 +1,73 @@
 import { websocketService } from "./websocket.service";
-import type { AircraftEvent } from "../types/aircraft-event.type";
-import type { AirCraft, Point } from "../components/MapTiler/types/map.types";
+
+import type {
+  AircraftAction,
+  AircraftEvent,
+} from "../types/aircraft-event.type";
 
 class AircraftService {
   private readonly senderId =
     Math.random().toString(36).slice(2) + Date.now().toString(36);
 
+  private readonly destination = "/app/aircraft";
+
+  // =====================================
+  // CONNECT
+  // =====================================
+
   connect(onEvent: (event: AircraftEvent) => void) {
     websocketService.connect((message) => {
-      const event: AircraftEvent = JSON.parse(message.body);
+      try {
+        const event: AircraftEvent = JSON.parse(message.body);
 
-      // Bỏ qua message do chính mình gửi
-      if (event.senderId === this.senderId) return;
+        if (!event || typeof event !== "object") {
+          return;
+        }
 
-      console.log("Received aircraft event:", event);
+        if (!event.type || !event.payload || !event.senderId) {
+          console.warn("[AIRCRAFT] Event không hợp lệ");
+          return;
+        }
 
-      onEvent(event);
+        // Không xử lý lại event của chính client
+        if (event.senderId === this.senderId) return;
+
+        console.log("[AIRCRAFT RECEIVE]", event);
+
+        onEvent(event);
+      } catch (error) {
+        console.error("[AIRCRAFT RECEIVE ERROR]", error);
+      }
     });
   }
 
-  addAircraft(aircraft: AirCraft) {
+  // =====================================
+  // SEND ACTION
+  // =====================================
+
+  send(action: AircraftAction): boolean {
     const event: AircraftEvent = {
-      type: "ADD_AIRCRAFT",
+      ...action,
       senderId: this.senderId,
-      payload: aircraft,
     };
 
-    return websocketService.send("/app/aircraft", event);
+    return websocketService.send(this.destination, event);
   }
 
-  addPoint(
-    aircraft: AirCraft,
-    point: Point,
-    currentUserId: number | undefined,
-  ) {
-    // Kiểm tra người dùng đã đăng nhập
-    if (currentUserId == null) {
-      console.warn("Người dùng chưa đăng nhập!");
-      return false;
-    }
+  // =====================================
+  // CONNECTION STATUS
+  // =====================================
 
-    // Kiểm tra quyền sở hữu máy bay
-    if (aircraft.createdBy !== currentUserId) {
-      console.warn("Bạn không có quyền thêm point cho máy bay này!");
-      return false;
-    }
-
-    const event: AircraftEvent = {
-      type: "ADD_POINT",
-      senderId: this.senderId,
-      payload: {
-        aircraftId: aircraft.id,
-        point,
-      },
-    };
-
-    return websocketService.send("/app/aircraft", event);
+  isConnected(): boolean {
+    return websocketService.isConnected();
   }
+
+  // =====================================
+  // DISCONNECT
+  // =====================================
 
   disconnect() {
     return websocketService.disconnect();
-  }
-
-  isConnected() {
-    return websocketService.isConnected();
   }
 }
 

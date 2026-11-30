@@ -123,14 +123,6 @@ export default function GridRouteInput({ gridIndex }: Props) {
         alert("Không thể tạo Tốp!");
         return;
       }
-
-      // Gửi máy bay sang các client khác
-      const success = aircraftService.addAircraft(result);
-
-      if (!success) {
-        alert("Đã tạo Tốp local nhưng chưa đồng bộ WebSocket!");
-        return;
-      }
     }
 
     // ======================================
@@ -151,18 +143,6 @@ export default function GridRouteInput({ gridIndex }: Props) {
       } else {
         // Không có thời gian -> lấy thời gian điểm trước
         point.appearanceTime = getLastPoint(idTop)?.appearanceTime;
-      }
-
-      // Gửi WebSocket trước
-      const success = aircraftService.addPoint(
-        existingAircraft,
-        point,
-        user.userId,
-      );
-
-      if (!success) {
-        alert("Không thể gửi tọa độ!");
-        return;
       }
 
       // Cập nhật point local

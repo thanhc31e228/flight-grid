@@ -114,6 +114,8 @@ export default function MapView({
     addPoint,
     getLastPoint,
     setAircraftSelected,
+    undoPoint,
+    clearPoints,
     setSelectedAircraftId,
     aircraftSelected,
     addAircraft,
@@ -580,19 +582,24 @@ export default function MapView({
   //     webSocketService.disconnect();
   //   };
   // }, []);
-  useAircraftSocket({
-    onAddAircraft: (aircraft) => {
-      console.log("[HOOK] ADD_AIRCRAFT", aircraft);
 
-      addAircraft(aircraft);
-    },
+  // useAircraftSocket({
+  //   onAddAircraft: (aircraft) => {
+  //     addAircraft(aircraft);
+  //   },
 
-    onAddPoint: (aircraftId, point) => {
-      console.log("[HOOK] ADD_POINT", aircraftId, point);
+  //   onAddPoint: (aircraftId, point) => {
+  //     addPoint(aircraftId, point);
+  //   },
 
-      addPoint(aircraftId, point);
-    },
-  });
+  //   onUndoPoint: (aircraftId) => {
+  //     undoPoint(aircraftId);
+  //   },
+
+  //   onClearPoints: (aircraftId) => {
+  //     clearPoints(aircraftId);
+  //   },
+  // });
   return (
     <div className="relative h-full w-full overflow-hidden rounded-lg">
       <div

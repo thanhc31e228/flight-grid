@@ -1,44 +1,32 @@
 import { useEffect, useRef } from "react";
 
 import { aircraftService } from "../services/aircraft.service";
-import { AirCraft, Point } from "../components/MapTiler/types/map.types";
+
+import type { AircraftAction } from "../types/aircraft-event.type";
 
 type Props = {
-  onAddAircraft: (aircraft: AirCraft) => void;
-  onAddPoint: (aircraftId: string, point: Point) => void;
+  userId: number | undefined;
+  onAction: (action: AircraftAction) => void;
 };
 
-export function useAircraftSocket({ onAddAircraft, onAddPoint }: Props) {
-  const callbacksRef = useRef({
-    onAddAircraft,
-    onAddPoint,
-  });
+export function useAircraftSocket({ userId, onAction }: Props) {
+  const onActionRef = useRef(onAction);
 
   useEffect(() => {
-    callbacksRef.current = {
-      onAddAircraft,
-      onAddPoint,
-    };
-  }, [onAddAircraft, onAddPoint]);
+    onActionRef.current = onAction;
+  }, [onAction]);
 
   useEffect(() => {
+    // Chưa đăng nhập thì không kết nối
+    if (userId == null) return;
+
     aircraftService.connect((event) => {
-      switch (event.type) {
-        case "ADD_AIRCRAFT":
-          callbacksRef.current.onAddAircraft(event.payload);
-          break;
-
-        case "ADD_POINT":
-          callbacksRef.current.onAddPoint(
-            event.payload.aircraftId,
-            event.payload.point,
-          );
-          break;
-      }
+      // Chỉ cập nhật local state
+      onActionRef.current(event);
     });
 
     return () => {
       aircraftService.disconnect();
     };
-  }, []);
+  }, [userId]);
 }

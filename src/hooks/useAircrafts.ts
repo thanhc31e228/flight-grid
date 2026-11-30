@@ -1,102 +1,105 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { AirCraft, Point } from "../components/MapTiler/types/map.types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import type { AirCraft, Point } from "../components/MapTiler/types/map.types";
+
 import distance from "@turf/distance";
 import { point as turfPoint } from "@turf/helpers";
-import { getAircraftColor } from "../utils/aircraft-color";
 
+import { getAircraftColor } from "../utils/aircraft-color";
+import { useUser } from "../context/UserContext";
+
+import { aircraftService } from "../services/aircraft.service";
+import { AircraftAction } from "../types/aircraft-event.type";
+import { useAircraftSocket } from "./useAircraftSocket";
+export type CreateAircraftInput = Omit<
+  AirCraft,
+  "createdBy" | "createdByUsername"
+>;
 export function useAircrafts() {
-  // danh sach cac duong bay quan ly
+  const { user } = useUser();
+
+  // ======================================
+  // STATE
+  // ======================================
+
   const aircraftsRef = useRef<AirCraft[]>([]);
+
   const [aircrafts, setAircrafts] = useState<AirCraft[]>([]);
+
   const [selectedAircraftId, setSelectedAircraftId] = useState<string | null>(
     null,
   );
 
-  // Tốp đang chọn: suy ra từ aircrafts + selectedAircraftId nên không bao giờ bị cũ
+  // Lưu user mới nhất để tránh stale closure
+  const userRef = useRef(user);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  // ======================================
+  // SELECT AIRCRAFT
+  // ======================================
+
   const aircraftSelected = useMemo(
     () =>
       aircrafts.find((aircraft) => aircraft.id === selectedAircraftId) ?? null,
     [aircrafts, selectedAircraftId],
   );
 
-  // Giữ API cũ: chọn theo object nhưng thực chất chỉ lưu id
   const setAircraftSelected = useCallback((aircraft: AirCraft | null) => {
     setSelectedAircraftId(aircraft?.id ?? null);
   }, []);
 
-  // Đồng bộ ref và state
-  /// LƯU VÀO DATABASE
+  // ======================================
+  // COMMIT STATE
+  // ======================================
+
   const commitAircrafts = useCallback((updated: AirCraft[]) => {
     aircraftsRef.current = updated;
     setAircrafts(updated);
   }, []);
 
-  // Thêm máy bay
-  const addAircraft = useCallback(
-    (aircraft: AirCraft): AirCraft | null => {
-      // Kiểm tra ID trùng
-      const exists = aircraftsRef.current.some(
-        (item) => item.id === aircraft.id,
+  // ======================================
+  // GET AIRCRAFT
+  // ======================================
+
+  const getAircraftById = useCallback(
+    (aircraftId: string): AirCraft | undefined => {
+      return aircraftsRef.current.find(
+        (aircraft) => aircraft.id === aircraftId,
       );
-
-      if (exists) {
-        return null;
-      }
-
-      // Gán màu theo prefix ID
-      aircraft.color = getAircraftColor(aircraft.id);
-
-      // Thêm máy bay
-      const updated = [...aircraftsRef.current, aircraft];
-      commitAircrafts(updated);
-      return aircraft;
     },
-    [commitAircrafts],
-  );
-  // Cập nhật vận tốc của máy bay
-  const updateSpeed = useCallback(
-    (aircraftId: string, speed: number) => {
-      const updated = aircraftsRef.current.map((aircraft) =>
-        aircraft.id === aircraftId ? { ...aircraft, speed } : aircraft,
-      );
-
-      commitAircrafts(updated);
-    },
-    [commitAircrafts],
-  );
-  // Sửa thông tin máy bay (SL-KL, độ cao, thời gian)
-  const updateAircraft = useCallback(
-    (aircraftId: string, details: AirCraft) => {
-      const updated = aircraftsRef.current.map((aircraft) => {
-        if (aircraft.id !== aircraftId) return aircraft;
-
-        // Nhãn điểm đầu hiển thị thời gian của waypoint đầu, nên sửa luôn ở đó
-        const [first, ...rest] = aircraft.points;
-
-        return {
-          ...aircraft,
-          aircraftCode: details.aircraftCode,
-          altitude: details.altitude,
-          appearanceTime: details.appearanceTime,
-          points: first
-            ? [{ ...first, appearanceTime: details.appearanceTime }, ...rest]
-            : aircraft.points,
-        };
-      });
-
-      commitAircrafts(updated);
-    },
-    [commitAircrafts],
+    [],
   );
 
-  // lay diem cuoi cua aircraft
-  const getLastPoint = useCallback((aircraftId: string): Point | undefined => {
-    const aircraft = aircraftsRef.current.find((a) => a.id === aircraftId);
-    return aircraft?.points.at(-1);
-  }, []);
+  const getLastPoint = useCallback(
+    (aircraftId: string): Point | undefined => {
+      return getAircraftById(aircraftId)?.points.at(-1);
+    },
+    [getAircraftById],
+  );
 
-  // Xóa máy bay theo ID
-  const removeAircraft = useCallback(
+  // ======================================
+  // KIỂM TRA QUYỀN SỞ HỮU
+  // ======================================
+
+  const canEditAircraft = useCallback(
+    (aircraftId: string): boolean => {
+      if (!user) return false;
+
+      const aircraft = getAircraftById(aircraftId);
+
+      return !!aircraft && aircraft.createdBy === user.userId;
+    },
+    [user, getAircraftById],
+  );
+
+  // ======================================
+  // XÓA AIRCRAFT LOCAL
+  // ======================================
+
+  const removeAircraftLocal = useCallback(
     (aircraftId: string) => {
       const updated = aircraftsRef.current.filter(
         (aircraft) => aircraft.id !== aircraftId,
@@ -104,116 +107,478 @@ export function useAircrafts() {
 
       commitAircrafts(updated);
 
-      // Nếu đang chọn Tốp bị xóa thì chuyển sang Tốp cuối còn lại (hoặc bỏ chọn)
       setSelectedAircraftId((prev) =>
         prev === aircraftId ? (updated.at(-1)?.id ?? null) : prev,
       );
-
-      return updated.length;
     },
     [commitAircrafts],
   );
 
-  // Thêm point cho một máy bay
-  const addPoint = useCallback(
-    (aircraftId: string, point: Point) => {
-      const updated = aircraftsRef.current.map((aircraft) => {
-        if (aircraft.id !== aircraftId) return aircraft;
+  // ======================================
+  // APPLY ACTION
+  // Chỉ cập nhật state, KHÔNG gửi WebSocket
+  // ======================================
 
-        const previousPoint = aircraft.points.at(-1);
+  const applyAction = useCallback(
+    (action: AircraftAction) => {
+      switch (action.type) {
+        // ================================
+        // ADD AIRCRAFT
+        // ================================
 
-        const newPoints = [...aircraft.points, { ...point }];
+        case "ADD_AIRCRAFT": {
+          const aircraft = action.payload;
 
-        let speed = aircraft.speed ?? 0;
+          if (getAircraftById(aircraft.id)) return;
 
-        if (previousPoint) {
-          const distanceMeters = distance(
-            turfPoint([previousPoint.lng, previousPoint.lat]),
-            turfPoint([point.lng, point.lat]),
-            { units: "meters" },
-          );
+          const newAircraft: AirCraft = {
+            ...aircraft,
+            color: getAircraftColor(aircraft.id),
+            points: aircraft.points.map((point) => ({
+              ...point,
+            })),
+          };
 
-          speed = distanceMeters / 30;
+          commitAircrafts([...aircraftsRef.current, newAircraft]);
+
+          break;
         }
 
-        return {
-          ...aircraft,
-          points: newPoints,
-          speed,
-        };
-      });
+        // ================================
+        // ADD POINT
+        // ================================
 
-      commitAircrafts(updated);
+        case "ADD_POINT": {
+          const { aircraftId, point } = action.payload;
 
-      const target = updated.find((a) => a.id === aircraftId);
-      return target?.points.length ?? 0;
+          const updated = aircraftsRef.current.map((aircraft) => {
+            if (aircraft.id !== aircraftId) {
+              return aircraft;
+            }
+
+            const previousPoint = aircraft.points.at(-1);
+
+            const newPoints = [...aircraft.points, { ...point }];
+
+            let speed = aircraft.speed ?? 0;
+
+            if (previousPoint) {
+              const distanceMeters = distance(
+                turfPoint([previousPoint.lng, previousPoint.lat]),
+                turfPoint([point.lng, point.lat]),
+                { units: "meters" },
+              );
+
+              speed = distanceMeters / 30;
+            }
+
+            return {
+              ...aircraft,
+              points: newPoints,
+              speed,
+            };
+          });
+
+          commitAircrafts(updated);
+
+          break;
+        }
+
+        // ================================
+        // UPDATE SPEED
+        // ================================
+
+        case "UPDATE_SPEED": {
+          const { aircraftId, speed } = action.payload;
+
+          const updated = aircraftsRef.current.map((aircraft) =>
+            aircraft.id === aircraftId ? { ...aircraft, speed } : aircraft,
+          );
+
+          commitAircrafts(updated);
+
+          break;
+        }
+
+        // ================================
+        // UPDATE AIRCRAFT
+        // ================================
+
+        case "UPDATE_AIRCRAFT": {
+          const { aircraftId, details } = action.payload;
+
+          const updated = aircraftsRef.current.map((aircraft) => {
+            if (aircraft.id !== aircraftId) {
+              return aircraft;
+            }
+
+            const [first, ...rest] = aircraft.points;
+
+            return {
+              ...aircraft,
+              aircraftCode: details.aircraftCode,
+              altitude: details.altitude,
+              appearanceTime: details.appearanceTime,
+
+              points: first
+                ? [
+                    {
+                      ...first,
+                      appearanceTime: details.appearanceTime,
+                    },
+                    ...rest,
+                  ]
+                : aircraft.points,
+            };
+          });
+
+          commitAircrafts(updated);
+
+          break;
+        }
+
+        // ================================
+        // UNDO POINT
+        // ================================
+
+        case "UNDO_POINT": {
+          const { aircraftId } = action.payload;
+
+          const target = getAircraftById(aircraftId);
+
+          if (!target) return;
+
+          const remaining = target.points.length - 1;
+
+          // Hết điểm thì xóa luôn Tốp
+          if (remaining <= 0) {
+            removeAircraftLocal(aircraftId);
+            break;
+          }
+
+          const updated = aircraftsRef.current.map((aircraft) =>
+            aircraft.id === aircraftId
+              ? {
+                  ...aircraft,
+                  points: aircraft.points.slice(0, -1),
+                }
+              : aircraft,
+          );
+
+          commitAircrafts(updated);
+
+          break;
+        }
+
+        // ================================
+        // CLEAR POINTS / REMOVE AIRCRAFT
+        // ================================
+
+        case "CLEAR_POINTS":
+        case "REMOVE_AIRCRAFT": {
+          removeAircraftLocal(action.payload.aircraftId);
+
+          break;
+        }
+
+        // ================================
+        // SET ROUTE
+        // ================================
+
+        case "SET_ROUTE": {
+          const { aircraftId, points } = action.payload;
+
+          const updated = aircraftsRef.current.map((aircraft) =>
+            aircraft.id === aircraftId
+              ? {
+                  ...aircraft,
+                  points: points.map((point: Point) => ({
+                    ...point,
+                  })),
+                }
+              : aircraft,
+          );
+
+          commitAircrafts(updated);
+
+          break;
+        }
+      }
     },
-    [commitAircrafts],
+    [commitAircrafts, getAircraftById, removeAircraftLocal],
   );
 
-  // Undo point của một máy bay (hết điểm thì xóa luôn Tốp)
-  const undoPoint = useCallback(
-    (aircraftId: string) => {
-      const target = aircraftsRef.current.find((a) => a.id === aircraftId);
-      if (!target) return 0;
+  // ======================================
+  // DISPATCH ACTION
+  // Kiểm tra quyền -> gửi WS -> cập nhật local
+  // ======================================
 
-      const remaining = target.points.length - 1;
+  const dispatchAction = useCallback(
+    (action: AircraftAction): boolean => {
+      const currentUser = userRef.current;
 
-      if (remaining <= 0) {
-        removeAircraft(aircraftId);
-        setAircraftSelected(null);
-        setSelectedAircraftId(null);
-        return 0;
+      // 1. Kiểm tra đăng nhập
+      if (!currentUser) {
+        console.warn("Người dùng chưa đăng nhập!");
+        return false;
       }
 
-      const updated = aircraftsRef.current.map((aircraft) =>
-        aircraft.id === aircraftId
-          ? { ...aircraft, points: aircraft.points.slice(0, -1) }
-          : aircraft,
-      );
+      // 2. Kiểm tra tạo máy bay
+      if (action.type === "ADD_AIRCRAFT") {
+        const aircraft = action.payload;
 
-      commitAircrafts(updated);
-      return remaining;
+        if (!aircraft.id.trim()) {
+          console.warn("ID máy bay không hợp lệ!");
+          return false;
+        }
+
+        if (getAircraftById(aircraft.id)) {
+          console.warn("ID máy bay đã tồn tại!");
+          return false;
+        }
+
+        if (aircraft.points.length === 0) {
+          console.warn("Máy bay chưa có điểm xuất hiện!");
+          return false;
+        }
+
+        action = {
+          type: "ADD_AIRCRAFT",
+          payload: {
+            ...aircraft,
+            createdBy: currentUser.userId,
+            createdByUsername: currentUser.username,
+            color: getAircraftColor(aircraft.id),
+          },
+        };
+      } else {
+        // 3. Kiểm tra máy bay tồn tại
+        const { aircraftId } = action.payload;
+
+        const aircraft = getAircraftById(aircraftId);
+
+        if (!aircraft) {
+          console.warn(`Không tìm thấy Tốp ${aircraftId}!`);
+          return false;
+        }
+
+        // 4. Kiểm tra quyền sở hữu
+        if (aircraft.createdBy !== currentUser.userId) {
+          console.warn(`Bạn không có quyền chỉnh sửa Tốp ${aircraftId}!`);
+
+          return false;
+        }
+
+        // 5. Kiểm tra điều kiện riêng
+        switch (action.type) {
+          case "UNDO_POINT":
+          case "CLEAR_POINTS": {
+            if (aircraft.points.length === 0) {
+              return false;
+            }
+
+            break;
+          }
+
+          case "UPDATE_SPEED": {
+            const { speed } = action.payload;
+
+            if (!Number.isFinite(speed) || speed < 0) {
+              console.warn("Vận tốc không hợp lệ!");
+              return false;
+            }
+
+            break;
+          }
+        }
+      }
+
+      // 6. Kiểm tra kết nối WebSocket
+      if (!aircraftService.isConnected()) {
+        console.warn("WebSocket chưa kết nối!");
+        return false;
+      }
+
+      // 7. Gửi WebSocket
+      const success = aircraftService.send(action);
+
+      if (!success) return false;
+
+      // 8. Cập nhật state local
+      applyAction(action);
+
+      return true;
     },
-    [commitAircrafts, removeAircraft, setAircraftSelected],
+    [applyAction, getAircraftById],
   );
 
-  // Xóa toàn bộ point của một máy bay -> không còn điểm nào nên xóa luôn Tốp
+  // ======================================
+  // WEBSOCKET
+  // Nhận event từ người dùng khác
+  // ======================================
+  useAircraftSocket({
+    userId: user?.userId,
+    onAction: applyAction,
+  });
+  // ======================================
+  // PUBLIC API
+  // ======================================
+
+  // Thêm máy bay
+  const addAircraft = useCallback(
+    (aircraft: CreateAircraftInput): AirCraft | null => {
+      const currentUser = userRef.current;
+
+      if (!currentUser) {
+        console.warn("Người dùng chưa đăng nhập!");
+        return null;
+      }
+
+      const newAircraft: AirCraft = {
+        ...aircraft,
+        createdBy: currentUser.userId,
+        createdByUsername: currentUser.username,
+      };
+
+      const success = dispatchAction({
+        type: "ADD_AIRCRAFT",
+        payload: newAircraft,
+      });
+
+      if (!success) return null;
+
+      return getAircraftById(aircraft.id) ?? null;
+    },
+    [dispatchAction, getAircraftById],
+  );
+
+  // Thêm point
+  const addPoint = useCallback(
+    (aircraftId: string, point: Point): number => {
+      const success = dispatchAction({
+        type: "ADD_POINT",
+        payload: {
+          aircraftId,
+          point,
+        },
+      });
+
+      if (!success) return 0;
+
+      return getAircraftById(aircraftId)?.points.length ?? 0;
+    },
+    [dispatchAction, getAircraftById],
+  );
+
+  // Cập nhật vận tốc
+  const updateSpeed = useCallback(
+    (aircraftId: string, speed: number) => {
+      return dispatchAction({
+        type: "UPDATE_SPEED",
+        payload: {
+          aircraftId,
+          speed,
+        },
+      });
+    },
+    [dispatchAction],
+  );
+
+  // Cập nhật thông tin máy bay
+  const updateAircraft = useCallback(
+    (aircraftId: string, details: AirCraft) => {
+      return dispatchAction({
+        type: "UPDATE_AIRCRAFT",
+        payload: {
+          aircraftId,
+          details,
+        },
+      });
+    },
+    [dispatchAction],
+  );
+
+  // Xóa máy bay
+  const removeAircraft = useCallback(
+    (aircraftId: string): number => {
+      dispatchAction({
+        type: "REMOVE_AIRCRAFT",
+        payload: {
+          aircraftId,
+        },
+      });
+
+      return aircraftsRef.current.length;
+    },
+    [dispatchAction],
+  );
+
+  // Hoàn tác point
+  const undoPoint = useCallback(
+    (aircraftId: string): number => {
+      const success = dispatchAction({
+        type: "UNDO_POINT",
+        payload: {
+          aircraftId,
+        },
+      });
+
+      if (!success) {
+        return getAircraftById(aircraftId)?.points.length ?? 0;
+      }
+
+      return getAircraftById(aircraftId)?.points.length ?? 0;
+    },
+    [dispatchAction, getAircraftById],
+  );
+
+  // Xóa toàn bộ point
   const clearPoints = useCallback(
     (aircraftId: string) => {
-      removeAircraft(aircraftId);
+      return dispatchAction({
+        type: "CLEAR_POINTS",
+        payload: {
+          aircraftId,
+        },
+      });
     },
-    [removeAircraft],
+    [dispatchAction],
   );
 
-  // Thay thế route của một máy bay
+  // Thay thế đường bay
   const setRoute = useCallback(
     (aircraftId: string, points: Point[]) => {
-      const updated = aircraftsRef.current.map((aircraft) =>
-        aircraft.id === aircraftId
-          ? { ...aircraft, points: [...points] }
-          : aircraft,
-      );
-
-      commitAircrafts(updated);
+      return dispatchAction({
+        type: "SET_ROUTE",
+        payload: {
+          aircraftId,
+          points,
+        },
+      });
     },
-    [commitAircrafts],
+    [dispatchAction],
   );
 
   return {
     aircrafts,
     selectedAircraftId,
     aircraftSelected,
+
     setSelectedAircraftId,
     setAircraftSelected,
+
     aircraftsRef,
+
+    getAircraftById,
+    getLastPoint,
+    canEditAircraft,
+
     addAircraft,
+    addPoint,
     updateAircraft,
     updateSpeed,
     removeAircraft,
-    addPoint,
     undoPoint,
-    getLastPoint,
     clearPoints,
     setRoute,
   };

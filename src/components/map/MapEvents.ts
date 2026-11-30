@@ -203,11 +203,6 @@ export function registerMapEvents(
       coordinateGridId: gridId != null ? String(gridId) : undefined,
     };
 
-    // Gửi WebSocket
-    const success = aircraftService.addPoint(aircraft, point, currentUserId);
-
-    if (!success) return;
-
     // Cập nhật point trên bản đồ local
     onAddPoint(selectedAircraftId, point);
   };

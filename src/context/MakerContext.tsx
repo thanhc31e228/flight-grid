@@ -1,80 +1,22 @@
-import { createContext, ReactNode, useContext, useMemo } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 
 import { useAircrafts } from "../hooks/useAircrafts";
-import type { AirCraft, Point } from "../components/MapTiler/types/map.types";
 
-interface AirCraftContextType {
-  aircrafts: AirCraft[];
-  selectedAircraftId: string | null;
-  aircraftSelected: AirCraft | null;
-  setAircraftSelected: (aircraft: AirCraft | null) => void; // đổi dòng này
-  getLastPoint: (aircaftId: string) => Point | undefined;
-  setSelectedAircraftId: (id: string | null) => void;
-  addAircraft: (aircraft: AirCraft) => AirCraft | null;
-  updateAircraft: (aircraftId: string, details: AirCraft) => void;
-  updateSpeed: (aircraftId: string, newSpeed: number) => void;
-  removeAirCraft: (aircraftId: string) => number;
-  addPoint: (aircraftId: string, point: Point) => number;
-  undoPoint: (aircraftId: string) => number;
-  clearPoints: (aircraftId: string) => void;
-  setRoute: (aircraftId: string, points: Point[]) => void;
-}
+type AirCraftContextType = ReturnType<typeof useAircrafts> & {
+  removeAirCraft: ReturnType<typeof useAircrafts>["removeAircraft"];
+};
+
 const AirCraftContext = createContext<AirCraftContextType | undefined>(
   undefined,
 );
 
 export default function MakerProvider({ children }: { children: ReactNode }) {
-  const {
-    aircrafts,
-    selectedAircraftId,
-    setSelectedAircraftId,
-    aircraftSelected,
-    setAircraftSelected,
-    addAircraft,
-    updateSpeed,
-    updateAircraft,
-    getLastPoint,
-    removeAircraft,
-    addPoint,
-    undoPoint,
-    clearPoints,
-    setRoute,
-  } = useAircrafts();
+  const aircraftState = useAircrafts();
 
-  const value = useMemo(
-    () => ({
-      aircrafts,
-      selectedAircraftId,
-      setSelectedAircraftId,
-      setAircraftSelected,
-      aircraftSelected,
-      addAircraft,
-      updateAircraft,
-      updateSpeed,
-      removeAirCraft: removeAircraft,
-      addPoint,
-      getLastPoint,
-      undoPoint,
-      clearPoints,
-      setRoute,
-    }),
-    [
-      aircrafts,
-      selectedAircraftId,
-      aircraftSelected,
-      setAircraftSelected,
-      setSelectedAircraftId,
-      addAircraft,
-      updateAircraft,
-      updateSpeed,
-      removeAircraft,
-      getLastPoint,
-      addPoint,
-      undoPoint,
-      clearPoints,
-      setRoute,
-    ],
-  );
+  const value: AirCraftContextType = {
+    ...aircraftState,
+    removeAirCraft: aircraftState.removeAircraft,
+  };
 
   return (
     <AirCraftContext.Provider value={value}>
@@ -87,7 +29,7 @@ export function useAirCraftContext() {
   const context = useContext(AirCraftContext);
 
   if (!context) {
-    throw new Error("useAirCraft must be used inside MakerProvider");
+    throw new Error("useAirCraftContext must be used inside MakerProvider");
   }
 
   return context;
