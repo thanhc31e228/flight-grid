@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Plus, Search, X } from "lucide-react";
 
 import type { GridFeature } from "../../features/grid/grid.types";
 import { getGridCenter } from "../../features/grid/grid.geometry";
@@ -198,193 +199,151 @@ export default function GridRouteInput({ gridIndex }: Props) {
   // };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col border-t border-gray-200 pt-4">
-      {/* Nhập tọa độ */}
-      <label
-        htmlFor="coordinates-ids"
-        className="text-sm font-medium text-gray-900"
-      >
-        Nhập tọa độ
-      </label>
-
-      <textarea
-        id="coordinates-ids"
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            handleSubmit();
-          }
-        }}
-        placeholder="Ví dụ: 401 80 441 0122 005 04"
-        rows={2}
-        className="
-          mt-2 w-full resize-none rounded-md border border-gray-300
-          bg-white px-3 py-2 font-mono text-sm text-gray-900 outline-none
-          transition-colors placeholder:font-sans placeholder:text-gray-400
-          focus:border-gray-900 focus:ring-1 focus:ring-gray-900
-        "
-      />
-
-      <p className="mt-1.5 text-xs text-gray-500">Enter để thêm</p>
-
-      {/* Lịch sử tọa độ */}
-      <div className="mt-5 flex min-h-0 flex-1 flex-col">
-        <div className="mb-3 flex shrink-0 items-center justify-between">
-          <h3 className="text-sm font-medium text-gray-900">Lịch sử tọa độ</h3>
-          <span className="text-xs tabular-nums text-gray-500">
-            {totalPoints}
-          </span>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <section className="shrink-0 border-b border-gray-200 p-3">
+        <label
+          htmlFor="coordinates-ids"
+          className="text-xs font-semibold text-gray-800"
+        >
+          Nhập tọa độ
+        </label>
+        <textarea
+          id="coordinates-ids"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              handleSubmit();
+            }
+          }}
+          placeholder="Ví dụ: 401 80 441 0122 005 04"
+          rows={2}
+          className="mt-1.5 block w-full resize-none rounded border border-gray-300 px-2 py-2 font-mono text-xs outline-none focus:border-gray-600"
+        />
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <span className="text-xs text-gray-500">Enter để thêm</span>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            className="flex h-7 items-center gap-1 rounded bg-gray-800 px-3 text-xs text-white hover:bg-gray-700"
+          >
+            <Plus size={14} /> Thêm
+          </button>
         </div>
-
-        {!activeAircraft ? (
-          <div className="rounded-md border border-dashed border-gray-300 px-3 py-6 text-center">
-            <p className="text-sm text-gray-500">
-              Chưa có tọa độ nào được nhập
+      </section>
+      <section className="shrink-0 space-y-2 border-b border-gray-200 p-3">
+        <div className="flex items-center justify-between text-xs">
+          <h3 className="font-semibold text-gray-800">Danh sách Tốp</h3>
+          <span className="text-gray-500">{sortedAircrafts.length} Tốp</span>
+        </div>
+        <div className="relative">
+          <Search
+            size={14}
+            className="pointer-events-none absolute left-2 top-2 text-gray-400"
+          />
+          <input
+            type="text"
+            value={searchTop}
+            onChange={(event) => setSearchTop(event.target.value)}
+            placeholder="Tìm theo số hiệu..."
+            aria-label="Tìm Tốp"
+            className="h-8 w-full rounded border border-gray-300 pl-7 pr-2 text-xs outline-none focus:border-gray-600"
+          />
+        </div>
+        <div className="max-h-[120px] overflow-y-auto overscroll-contain">
+          {filteredAircrafts.length === 0 ? (
+            <p className="py-2 text-center text-xs text-gray-500">
+              {sortedAircrafts.length === 0
+                ? "Chưa có Tốp"
+                : `Không tìm thấy Tốp ${searchTop}`}
             </p>
-          </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-1">
+              {filteredAircrafts.map((aircraft) => {
+                const isSelected = activeAircraft?.id === aircraft.id;
+                return (
+                  <button
+                    key={aircraft.id}
+                    type="button"
+                    onClick={() => setSelectedAircraftId(aircraft.id)}
+                    aria-pressed={isSelected}
+                    className={`flex h-8 min-w-0 items-center gap-2 rounded border px-2 text-xs ${isSelected ? "border-gray-600 bg-gray-100 font-semibold" : "border-gray-200 hover:bg-gray-50"}`}
+                  >
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full bg-gray-300"
+                      style={{ backgroundColor: aircraft.color }}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-left">
+                      {aircraft.id}
+                    </span>
+                    <span className="shrink-0 tabular-nums text-gray-500">
+                      {aircraft.points.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+      <section className="flex min-h-0 flex-1 flex-col">
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-3 py-2 text-xs">
+          <h3 className="font-semibold text-gray-800">
+            Lịch sử{activeAircraft ? ` · Tốp ${activeAircraft.id}` : ""}
+          </h3>
+          <span className="text-gray-500">
+            {activeAircraft?.points.length ?? 0} tọa độ
+          </span>
+        </header>
+        {!activeAircraft ? (
+          <p className="p-4 text-center text-xs text-gray-500">
+            Chưa có tọa độ nào được nhập
+          </p>
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col gap-3">
-            {/* Tìm Tốp */}
-            <div className="relative shrink-0">
-              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-gray-400">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  className="h-4 w-4"
-                  stroke="currentColor"
-                  strokeWidth={2}
+          <ul className="min-h-0 flex-1 divide-y divide-gray-100 overflow-y-auto overscroll-contain">
+            {selectedHistory.map((item) => {
+              const isOwner = user?.userId === activeAircraft.createdBy;
+              const canUndo =
+                isOwner && item.index === activeAircraft.points.length - 1;
+              return (
+                <li
+                  key={`${activeAircraft.id}-${item.index}`}
+                  className="flex items-center gap-2 px-3 py-1 hover:bg-gray-50"
                 >
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m16 16 4 4" />
-                </svg>
-              </span>
-
-              <input
-                type="text"
-                value={searchTop}
-                onChange={(event) => setSearchTop(event.target.value)}
-                placeholder="Tìm Tốp..."
-                aria-label="Tìm Tốp"
-                className="
-                  h-9 w-full rounded-md border border-gray-300 bg-white
-                  pl-9 pr-3 text-sm text-gray-900 outline-none
-                  transition-colors placeholder:text-gray-400
-                  focus:border-gray-900 focus:ring-1 focus:ring-gray-900
-                "
-              />
-            </div>
-
-            {/* Danh sách Tốp - scroll riêng */}
-            <div className="max-h-[125px] shrink-0 overflow-y-auto overscroll-contain pr-1">
-              {filteredAircrafts.length === 0 ? (
-                <p className="py-3 text-center text-sm text-gray-500">
-                  Không tìm thấy Tốp {searchTop}
-                </p>
-              ) : (
-                <div className="grid grid-cols-2 gap-1.5">
-                  {filteredAircrafts.map((aircraft) => {
-                    const isSelected = activeAircraft.id === aircraft.id;
-
-                    return (
-                      <button
-                        key={aircraft.id}
-                        type="button"
-                        onClick={() => setSelectedAircraftId(aircraft.id)}
-                        aria-pressed={isSelected}
-                        className={`
-                          flex h-9 min-w-0 items-center justify-between
-                          rounded-md border px-2.5 text-sm transition-colors
-                          focus:outline-none focus-visible:ring-2
-                          focus-visible:ring-gray-900
-                          ${
-                            isSelected
-                              ? "border-gray-900 bg-gray-100 font-medium text-gray-900"
-                              : "border-gray-300 bg-white text-gray-600 hover:bg-gray-50"
-                          }
-                        `}
-                      >
-                        <span className="truncate">Tốp {aircraft.id}</span>
-                        <span className="ml-2 shrink-0 text-xs tabular-nums text-gray-500">
-                          {aircraft.points.length}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Lịch sử Tốp được chọn */}
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-gray-200">
-              <div className="flex shrink-0 items-center justify-between border-b border-gray-200 bg-gray-50 px-3 py-2">
-                <span className="text-sm font-medium text-gray-900">
-                  Tốp {activeAircraft.id}
-                </span>
-                <span className="text-xs tabular-nums text-gray-500">
-                  {activeAircraft.points.length} tọa độ
-                </span>
-              </div>
-
-              {/* Danh sách tọa độ - scroll riêng */}
-              <ul className="min-h-[120px] flex-1 divide-y divide-gray-100 overflow-y-auto overscroll-contain">
-                {selectedHistory.map((item) => {
-                  // Chỉ điểm cuối cùng mới được hoàn tác và chủ sở hữu
-                  const isOwner = user?.userId === activeAircraft.createdBy;
-
-                  const canUndo =
-                    isOwner && item.index === activeAircraft.points.length - 1;
-
-                  return (
-                    <li
-                      key={`${activeAircraft.id}-${item.index}`}
-                      className="flex items-center gap-3 px-3 py-1.5 hover:bg-gray-50"
-                    >
-                      <span className="w-6 shrink-0 text-xs tabular-nums text-gray-400">
-                        {item.index + 1}
-                      </span>
-
-                      <p className="min-w-0 flex-1 truncate font-mono text-xs text-gray-900">
-                        {item.value}
-                      </p>
-
-                      <button
-                        type="button"
-                        disabled={!canUndo}
-                        onClick={() => undoPoint(activeAircraft.id)}
-                        aria-label="Hoàn tác tọa độ"
-                        title={
-                          canUndo
-                            ? "Hoàn tác tọa độ"
-                            : "Hãy hoàn tác tọa độ phía sau trước"
-                        }
-                        className="
-                          flex h-7 w-7 shrink-0 items-center justify-center
-                          rounded-md text-gray-400 transition-colors
-                          hover:bg-gray-100 hover:text-gray-900
-                          focus:outline-none focus-visible:ring-2
-                          focus-visible:ring-gray-900
-                          disabled:cursor-not-allowed disabled:opacity-30
-                          disabled:hover:bg-transparent
-                          disabled:hover:text-gray-400
-                        "
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="text-lg leading-none"
-                        >
-                          ×
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          </div>
+                  <span className="w-5 shrink-0 text-xs tabular-nums text-gray-400">
+                    {item.index + 1}
+                  </span>
+                  <p
+                    title={item.value}
+                    className="min-w-0 flex-1 break-all font-mono text-xs text-gray-800"
+                  >
+                    {item.value}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={!canUndo}
+                    onClick={() => undoPoint(activeAircraft.id)}
+                    aria-label="Hoàn tác tọa độ"
+                    title={
+                      canUndo
+                        ? "Hoàn tác tọa độ"
+                        : "Hãy hoàn tác tọa độ phía sau trước"
+                    }
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-gray-500 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-30"
+                  >
+                    <X size={14} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
-      </div>
+      </section>
+      <footer className="flex shrink-0 justify-between border-t border-gray-200 px-3 py-2 text-xs text-gray-500">
+        <span>Tổng số Tốp: {sortedAircrafts.length}</span>
+        <span>{totalPoints} tọa độ</span>
+      </footer>
     </div>
   );
 }

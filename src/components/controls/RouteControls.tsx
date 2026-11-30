@@ -1,5 +1,17 @@
+import { Undo2, Trash2 } from "lucide-react";
 import { useAirCraftContext } from "../../context/MakerContext";
 import { useUser } from "../../context/UserContext";
+
+const buttonClass = `
+  flex h-8 min-w-0 items-center justify-center gap-1.5
+  rounded border border-gray-300 bg-white px-2
+  text-xs font-medium text-gray-700
+  hover:bg-gray-100
+  focus:outline-none focus-visible:ring-1
+  focus-visible:ring-gray-500
+  disabled:cursor-not-allowed disabled:opacity-40
+  disabled:hover:bg-white
+`;
 
 export default function RouteControls() {
   const { user } = useUser();
@@ -21,30 +33,22 @@ export default function RouteControls() {
 
   const disabled = !selectedAircraft || count === 0 || !isOwner;
 
-  // ======================================
-  // HOÀN TÁC
-  // ======================================
-
+  // Hoàn tác
   const handleUndo = () => {
     if (disabled || !selectedAircraft || !user) return;
 
-    // Cập nhật local
     undoPoint(selectedAircraft.id);
   };
 
-  // ======================================
-  // XÓA TẤT CẢ
-  // ======================================
-
+  // Xóa tất cả
   const handleClear = () => {
     if (disabled || !selectedAircraft || !user) return;
 
-    // Cập nhật local
     clearPoints(selectedAircraft.id);
   };
 
   return (
-    <div className="grid grid-cols-2 gap-2">
+    <div className="grid grid-cols-2 gap-1.5">
       <button
         type="button"
         onClick={handleUndo}
@@ -54,18 +58,9 @@ export default function RouteControls() {
             ? "Bạn không có quyền chỉnh sửa Tốp này"
             : "Hoàn tác tọa độ cuối cùng"
         }
-        className="
-          flex h-9 items-center justify-center gap-2 rounded-md
-          border border-gray-300 bg-white px-3
-          text-sm font-medium text-gray-700 transition-colors
-          hover:bg-gray-50
-          focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900
-          disabled:cursor-not-allowed disabled:opacity-40
-        "
+        className={buttonClass}
       >
-        <span aria-hidden="true" className="leading-none">
-          ↶
-        </span>
+        <Undo2 size={14} className="shrink-0" />
         Hoàn tác
       </button>
 
@@ -78,18 +73,9 @@ export default function RouteControls() {
             ? "Bạn không có quyền chỉnh sửa Tốp này"
             : "Xóa tất cả tọa độ"
         }
-        className="
-          flex h-9 items-center justify-center gap-2 rounded-md
-          border border-gray-300 bg-white px-3
-          text-sm font-medium text-gray-700 transition-colors
-          hover:bg-gray-50
-          focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900
-          disabled:cursor-not-allowed disabled:opacity-40
-        "
+        className={`${buttonClass} enabled:hover:border-red-200 enabled:hover:bg-red-50 enabled:hover:text-red-600`}
       >
-        <span aria-hidden="true" className="leading-none">
-          ⌫
-        </span>
+        <Trash2 size={14} className="shrink-0" />
         Xóa tất cả
       </button>
     </div>
