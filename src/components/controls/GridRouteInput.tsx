@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Plus, Search, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { Plus, Search, X, Lock } from "lucide-react";
 
 import type { GridFeature } from "../../features/grid/grid.types";
 import { getGridCenter } from "../../features/grid/grid.geometry";
@@ -31,9 +31,14 @@ const formatPointLine = (aircraft: AirCraft, point: Point, index: number) => {
 export default function GridRouteInput({ gridIndex }: Props) {
   const [value, setValue] = useState("");
   const { user } = useUser();
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [filter, setFilter] = useState<"all" | "mine" | "others">("all");
 
   // Tìm Tốp
   const [searchTop, setSearchTop] = useState("");
+  const [creatorUsername, setCreatorUsername] = useState("");
   const {
     aircrafts,
     selectedAircraftId,
@@ -44,117 +49,133 @@ export default function GridRouteInput({ gridIndex }: Props) {
     undoPoint,
   } = useAirCraftContext();
   const handleSubmit = () => {
-    if (!user) {
-      alert("Vui lòng đăng nhập!");
-      return;
-    }
-
-    const lastLine = value.trim().split(/\r?\n/).pop()?.trim();
-
-    if (!lastLine || lastLine.length <= 3) return;
-
-    if (![8, 10, 17].includes(lastLine.length)) {
-      alert(`Giá trị ${lastLine} không phù hợp!`);
-      return;
-    }
-
-    const idTop = lastLine.slice(0, 3);
-    const idGrid = lastLine.slice(3, 8).trim();
-
-    const cell = gridIndex.get(idGrid);
-
-    if (!cell) {
-      alert(`Không tìm thấy ô Grid: ${idGrid}`);
-      return;
-    }
-
-    // Lấy Tốp hiện tại
-    const existingAircraft = aircrafts.find(
-      (aircraft) => aircraft.id === idTop,
-    );
-
-    // Chưa có Tốp thì phải nhập đầy đủ thông tin
-    if (lastLine.length !== 17 && !existingAircraft) {
-      alert(`Tốp ${idTop} chưa xuất hiện, hãy nhập đầy đủ thông tin lần đầu!`);
-      return;
-    }
-
-    // Kiểm tra kết nối WebSocket
-    if (!aircraftService.isConnected()) {
-      alert("WebSocket chưa kết nối!");
-      return;
-    }
-
-    const point = getGridCenter(cell);
-
-    point.coordinateGridId = idGrid;
-
-    // ======================================
-    // TẠO TỐP MỚI
-    // ======================================
-
-    if (lastLine.length === 17) {
-      if (existingAircraft) {
-        alert("ID đã tồn tại!");
+    setError("");
+    setNotice("");
+    try {
+      if (!user) {
+        setError("Vui lòng đăng nhập!");
         return;
       }
 
-      const aircraftCode = lastLine.slice(-9, -5);
-      const altitude = lastLine.slice(-5, -2);
-      const appearanceTime = lastLine.slice(-2);
+      const lastLine = value.trim().split(/\r?\n/).pop()?.trim();
 
-      point.appearanceTime = appearanceTime;
-
-      const aircraft: AirCraft = {
-        id: idTop,
-        name: idTop,
-        points: [point],
-        aircraftCode,
-        altitude,
-        appearanceTime,
-
-        createdBy: user.userId,
-        createdByUsername: user.username,
-      };
-
-      // Thêm máy bay vào context
-      const result = addAircraft(aircraft);
-
-      if (!result) {
-        alert("Không thể tạo Tốp!");
-        return;
-      }
-    }
-
-    // ======================================
-    // THÊM POINT CHO TỐP ĐÃ TỒN TẠI
-    // ======================================
-    else {
-      if (!existingAircraft) return;
-
-      // Kiểm tra quyền sở hữu
-      if (existingAircraft.createdBy !== user.userId) {
-        alert(`Bạn không có quyền thêm tọa độ cho Tốp ${idTop}!`);
+      if (!lastLine || lastLine.length <= 3) {
+        setError("Vui lòng nhập đầy đủ tọa độ.");
         return;
       }
 
-      if (lastLine.length === 10) {
-        // Có thời gian
-        point.appearanceTime = lastLine.slice(-2);
-      } else {
-        // Không có thời gian -> lấy thời gian điểm trước
-        point.appearanceTime = getLastPoint(idTop)?.appearanceTime;
+      if (![8, 10, 17].includes(lastLine.length)) {
+        setError(`Giá trị ${lastLine} không phù hợp!`);
+        return;
       }
 
-      // Cập nhật point local
-      addPoint(idTop, point);
+      const idTop = lastLine.slice(0, 3);
+      const idGrid = lastLine.slice(3, 8).trim();
+
+      const cell = gridIndex.get(idGrid);
+
+      if (!cell) {
+        setError(`Không tìm thấy ô Grid: ${idGrid}`);
+        return;
+      }
+
+      // Lấy Tốp hiện tại
+      const existingAircraft = aircrafts.find(
+        (aircraft) => aircraft.id === idTop,
+      );
+
+      // Chưa có Tốp thì phải nhập đầy đủ thông tin
+      if (lastLine.length !== 17 && !existingAircraft) {
+        setError(
+          `Tốp ${idTop} chưa xuất hiện, hãy nhập đầy đủ thông tin lần đầu!`,
+        );
+        return;
+      }
+
+      // Kiểm tra kết nối WebSocket
+      if (!aircraftService.isConnected()) {
+        setError("WebSocket chưa kết nối!");
+        return;
+      }
+
+      const point = getGridCenter(cell);
+
+      point.coordinateGridId = idGrid;
+
+      // ======================================
+      // TẠO TỐP MỚI
+      // ======================================
+
+      if (lastLine.length === 17) {
+        if (existingAircraft) {
+          setError("ID đã tồn tại!");
+          return;
+        }
+
+        const aircraftCode = lastLine.slice(-9, -5);
+        const altitude = lastLine.slice(-5, -2);
+        const appearanceTime = lastLine.slice(-2);
+
+        point.appearanceTime = appearanceTime;
+
+        const aircraft: AirCraft = {
+          id: idTop,
+          name: idTop,
+          points: [point],
+          aircraftCode,
+          altitude,
+          appearanceTime,
+
+          createdBy: user.userId,
+          createdByUsername: user.username,
+        };
+
+        // Thêm máy bay vào context
+        const result = addAircraft(aircraft);
+
+        if (!result) {
+          setError("Không thể tạo Tốp!");
+          return;
+        }
+      }
+
+      // ======================================
+      // THÊM POINT CHO TỐP ĐÃ TỒN TẠI
+      // ======================================
+      else {
+        if (!existingAircraft) return;
+
+        // Kiểm tra quyền sở hữu
+        if (existingAircraft.createdBy !== user.userId) {
+          setError(`Bạn không có quyền thêm tọa độ cho Tốp ${idTop}!`);
+          return;
+        }
+
+        if (lastLine.length === 10) {
+          // Có thời gian
+          point.appearanceTime = lastLine.slice(-2);
+        } else {
+          // Không có thời gian -> lấy thời gian điểm trước
+          point.appearanceTime = getLastPoint(idTop)?.appearanceTime;
+        }
+
+        // Cập nhật point local
+        addPoint(idTop, point);
+      }
+
+      // Tự động chọn Tốp vừa nhập
+      setSelectedAircraftId(idTop);
+
+      // Xóa input khi thành công
+      setValue("");
+      setFilter("all");
+      setSearchTop("");
+      setCreatorUsername("");
+      setNotice(`Đã xử lý tọa độ Tốp ${idTop} tại máy này.`);
+      inputRef.current?.focus();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể xử lý tọa độ.");
     }
-
-    // Tự động chọn Tốp vừa nhập
-    setSelectedAircraftId(idTop);
-
-    // Xóa input khi thành công
-    setValue("");
   };
 
   // Chỉ Tốp đã có tọa độ, sắp xếp theo số
@@ -167,16 +188,27 @@ export default function GridRouteInput({ gridIndex }: Props) {
     0,
   );
 
-  // Lọc Tốp theo ô tìm kiếm
-  const filteredAircrafts = sortedAircrafts.filter((aircraft) =>
-    aircraft.id.toLowerCase().includes(searchTop.trim().toLowerCase()),
-  );
+  const creatorUsernames = Array.from(
+    new Set(
+      sortedAircrafts
+        .map((aircraft) => aircraft.createdByUsername)
+        .filter((name): name is string => !!name),
+    ),
+  ).sort((a, b) => a.localeCompare(b));
 
-  // Tốp đang được hiển thị (mặc định là Tốp cuối cùng nếu chưa chọn)
+  const filteredAircrafts = sortedAircrafts.filter((aircraft) => {
+    const own = !!user && aircraft.createdBy === user.userId;
+    return (
+      aircraft.id.toLowerCase().includes(searchTop.trim().toLowerCase()) &&
+      (filter === "all" || (filter === "mine" ? own : !own)) &&
+      (filter === "mine" ||
+        !creatorUsername ||
+        aircraft.createdByUsername === creatorUsername)
+    );
+  });
+
   const activeAircraft =
-    sortedAircrafts.find((aircraft) => aircraft.id === selectedAircraftId) ??
-    sortedAircrafts[sortedAircrafts.length - 1] ??
-    null;
+    aircrafts.find((aircraft) => aircraft.id === selectedAircraftId) ?? null;
 
   // Lịch sử của Tốp đang chọn, mới nhất ở trên
   const selectedHistory = activeAircraft
@@ -188,18 +220,8 @@ export default function GridRouteInput({ gridIndex }: Props) {
         .reverse()
     : [];
 
-  // Hoàn tác: chỉ cho phép điểm cuối cùng của Tốp
-  // const handleUndo = (aircraft: AirCraft) => {
-  //   // Điểm cuối cùng -> xóa luôn Tốp khỏi bản đồ
-  //   if (aircraft.points.length <= 1) {
-  //     return;
-  //   }
-
-  //   undoPoint(aircraft.id);
-  // };
-
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex w-full flex-col">
       <section className="shrink-0 border-b border-gray-200 p-3">
         <label
           htmlFor="coordinates-ids"
@@ -208,11 +230,23 @@ export default function GridRouteInput({ gridIndex }: Props) {
           Nhập tọa độ
         </label>
         <textarea
+          ref={inputRef}
           id="coordinates-ids"
+          aria-invalid={!!error}
+          aria-describedby="coordinate-feedback"
           value={value}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => {
+            setValue(event.target.value);
+            setError("");
+            setNotice("");
+          }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing &&
+              !event.repeat
+            ) {
               event.preventDefault();
               handleSubmit();
             }
@@ -221,12 +255,24 @@ export default function GridRouteInput({ gridIndex }: Props) {
           rows={2}
           className="mt-1.5 block w-full resize-none rounded border border-gray-300 px-2 py-2 font-mono text-xs outline-none focus:border-gray-600"
         />
+        <div
+          id="coordinate-feedback"
+          aria-live="polite"
+          className="mt-1 text-xs"
+        >
+          {error ? (
+            <p className="text-red-600">{error}</p>
+          ) : notice ? (
+            <p className="text-gray-600">{notice}</p>
+          ) : null}
+        </div>
         <div className="mt-2 flex items-center justify-between gap-2">
           <span className="text-xs text-gray-500">Enter để thêm</span>
           <button
             type="button"
             onClick={handleSubmit}
-            className="flex h-7 items-center gap-1 rounded bg-gray-800 px-3 text-xs text-white hover:bg-gray-700"
+            disabled={!value.trim() || !user}
+            className="flex h-7 items-center gap-1 rounded bg-gray-800 px-3 text-xs text-white hover:bg-gray-700 disabled:opacity-40"
           >
             <Plus size={14} /> Thêm
           </button>
@@ -235,7 +281,9 @@ export default function GridRouteInput({ gridIndex }: Props) {
       <section className="shrink-0 space-y-2 border-b border-gray-200 p-3">
         <div className="flex items-center justify-between text-xs">
           <h3 className="font-semibold text-gray-800">Danh sách Tốp</h3>
-          <span className="text-gray-500">{sortedAircrafts.length} Tốp</span>
+          <span className="text-gray-500">
+            {filteredAircrafts.length}/{sortedAircrafts.length} Tốp
+          </span>
         </div>
         <div className="relative">
           <Search
@@ -251,32 +299,94 @@ export default function GridRouteInput({ gridIndex }: Props) {
             className="h-8 w-full rounded border border-gray-300 pl-7 pr-2 text-xs outline-none focus:border-gray-600"
           />
         </div>
-        <div className="max-h-[120px] overflow-y-auto overscroll-contain">
+        {filter !== "mine" && (
+          <div>
+            <label
+              htmlFor="creator-filter"
+              className="mb-1 block text-xs text-gray-600"
+            >
+              Người tạo
+            </label>
+            <select
+              id="creator-filter"
+              value={creatorUsername}
+              onChange={(event) => setCreatorUsername(event.target.value)}
+              className="h-8 w-full rounded border border-gray-300 bg-white px-2 text-xs text-gray-800 outline-none focus:border-gray-600"
+            >
+              <option value="">Tất cả người tạo</option>
+              {creatorUsername &&
+                !creatorUsernames.includes(creatorUsername) && (
+                  <option value={creatorUsername}>{creatorUsername}</option>
+                )}
+              {creatorUsernames.map((username) => (
+                <option key={username} value={username}>
+                  {username}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div className="grid grid-cols-3 gap-1" aria-label="Lọc Tốp">
+          {(
+            [
+              ["all", "Tất cả"],
+              ["mine", "Của tôi"],
+              ["others", "Người khác"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={filter === key}
+              onClick={() => {
+                setFilter(key);
+                if (key === "mine") setCreatorUsername("");
+              }}
+              className={`rounded border px-1 py-1.5 text-xs ${filter === key ? "border-gray-600 bg-gray-100 font-medium" : "border-gray-200 text-gray-500"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="w-full">
           {filteredAircrafts.length === 0 ? (
             <p className="py-2 text-center text-xs text-gray-500">
               {sortedAircrafts.length === 0
                 ? "Chưa có Tốp"
-                : `Không tìm thấy Tốp ${searchTop}`}
+                : "Không có Tốp phù hợp bộ lọc"}
             </p>
           ) : (
             <div className="grid grid-cols-2 gap-1">
               {filteredAircrafts.map((aircraft) => {
                 const isSelected = activeAircraft?.id === aircraft.id;
+                const own = !!user && aircraft.createdBy === user.userId;
                 return (
                   <button
                     key={aircraft.id}
                     type="button"
                     onClick={() => setSelectedAircraftId(aircraft.id)}
                     aria-pressed={isSelected}
-                    className={`flex h-8 min-w-0 items-center gap-2 rounded border px-2 text-xs ${isSelected ? "border-gray-600 bg-gray-100 font-semibold" : "border-gray-200 hover:bg-gray-50"}`}
+                    className={`flex min-h-[44px] min-w-0 items-center gap-2 rounded border px-2 py-1 text-xs ${isSelected ? "border-gray-600 bg-gray-100 font-semibold" : "border-gray-200 hover:bg-gray-50"}`}
                   >
                     <span
                       className="h-2 w-2 shrink-0 rounded-full bg-gray-300"
                       style={{ backgroundColor: aircraft.color }}
                     />
-                    <span className="min-w-0 flex-1 truncate text-left">
-                      {aircraft.id}
+                    <span className="min-w-0 flex-1 text-left">
+                      <span className="block truncate font-medium">
+                        {aircraft.id}
+                      </span>
+                      <span
+                        className="block truncate text-[10px] text-gray-500"
+                        title={aircraft.createdByUsername}
+                      >
+                        {aircraft.createdByUsername || "Không rõ"}
+                        {own ? " · Của tôi" : ""}
+                      </span>
                     </span>
+                    {!own && (
+                      <Lock size={11} className="shrink-0 text-gray-400" />
+                    )}
                     <span className="shrink-0 tabular-nums text-gray-500">
                       {aircraft.points.length}
                     </span>
@@ -287,7 +397,7 @@ export default function GridRouteInput({ gridIndex }: Props) {
           )}
         </div>
       </section>
-      <section className="flex min-h-0 flex-1 flex-col">
+      <section className="flex w-full flex-col">
         <header className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-3 py-2 text-xs">
           <h3 className="font-semibold text-gray-800">
             Lịch sử{activeAircraft ? ` · Tốp ${activeAircraft.id}` : ""}
@@ -298,12 +408,13 @@ export default function GridRouteInput({ gridIndex }: Props) {
         </header>
         {!activeAircraft ? (
           <p className="p-4 text-center text-xs text-gray-500">
-            Chưa có tọa độ nào được nhập
+            Chọn một Tốp để xem lịch sử.
           </p>
         ) : (
-          <ul className="min-h-0 flex-1 divide-y divide-gray-100 overflow-y-auto overscroll-contain">
+          <ul className="divide-y divide-gray-100">
             {selectedHistory.map((item) => {
-              const isOwner = user?.userId === activeAircraft.createdBy;
+              const isOwner =
+                !!user && user.userId === activeAircraft.createdBy;
               const canUndo =
                 isOwner && item.index === activeAircraft.points.length - 1;
               return (
@@ -323,7 +434,15 @@ export default function GridRouteInput({ gridIndex }: Props) {
                   <button
                     type="button"
                     disabled={!canUndo}
-                    onClick={() => undoPoint(activeAircraft.id)}
+                    onClick={() => {
+                      if (!canUndo) return;
+                      if (!aircraftService.isConnected()) {
+                        setError("WebSocket chưa kết nối!");
+                        setNotice("");
+                        return;
+                      }
+                      undoPoint(activeAircraft.id);
+                    }}
                     aria-label="Hoàn tác tọa độ"
                     title={
                       canUndo
