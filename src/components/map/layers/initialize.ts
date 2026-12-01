@@ -6,7 +6,7 @@ import { DEFAULT_PLACES } from "../../MapTiler/map.constants";
 import { addCursorTracker } from "../../MapTiler/utils/cursor.tracker";
 import { addAzimuthLayers } from "./azimuth.layers";
 import { clearFirstWaypointLabels } from "./first-waypoint.label";
-import { setFireZoneLayer } from "./fire-zone.layer";
+import { setZoneLayer } from "./zone.layer";
 import { addGridLayers } from "./grid.layers";
 import { resetHover } from "./hover.state";
 import { addRouteHoverEvents } from "./route.hover-events";
@@ -18,7 +18,7 @@ export function initializeMapLayers(map: MapLibreMap) {
   const baseCoordinates = getBaseCoordinates();
   addGridLayers(map);
   addRouteLayers(map);
-  setFireZoneLayer(map, baseCoordinates, MAP_CONFIG.FIRE_RANGE_M, 0);
+  setZoneLayer(map, baseCoordinates, MAP_CONFIG.RANGE_M_37, 0);
   addPlaces(map, DEFAULT_PLACES);
   const cleanupCursor = addCursorTracker(map);
 

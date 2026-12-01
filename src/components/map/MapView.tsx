@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   Map as MapLibreMap,
@@ -10,7 +10,7 @@ import {
 
 import "maplibre-gl/dist/maplibre-gl.css";
 
-import { MAP_CONFIG, MAP_GRID_CONFIG } from "../../config/map.config";
+import { MAP_CONFIG } from "../../config/map.config";
 
 import { registerMapEvents } from "./MapEvents";
 
@@ -32,7 +32,7 @@ import {
 } from "../../features/map/baseMaps";
 import { toggleAzimuthLayers } from "./layers/azimuth.layers";
 import { togglePlaceLabel } from "./layers/place-label.toggle";
-import { setFireZoneLayer } from "./layers/fire-zone.layer";
+import { setZoneLayer } from "./layers/zone.layer";
 import { updateWaypoints } from "./layers/waypoint.update";
 import { updateGridLabels } from "./layers/grid.layers";
 import { initializeMapLayers } from "./layers/initialize";
@@ -120,6 +120,8 @@ export default function MapView({
     showPlace: showPlaceLabel,
     baseCoordinates,
     mapStyleId,
+    setRange,
+    range,
   } = useMapContext();
   const { user } = useUser();
 
@@ -207,49 +209,63 @@ export default function MapView({
       map.off("zoom", updateLabelScale);
     };
   }, [mapReady, setPlaceSelected]);
-
-  // Cập nhật FireZone và Measurement theo tọa độ mới
+  const updateRangeBaseCoordinates = useCallback(
+    (map: MapLibreMap, altitudeM?: number) => {
+      if (
+        (baseCoordinates[0] === MAP_CONFIG.COORDINATES_OFFICE.c4[0] &&
+          baseCoordinates[1] === MAP_CONFIG.COORDINATES_OFFICE.c4[1]) ||
+        (baseCoordinates[0] === MAP_CONFIG.COORDINATES_OFFICE.c5[0] &&
+          baseCoordinates[1] === MAP_CONFIG.COORDINATES_OFFICE.c5[1])
+      ) {
+        setRange(6000);
+        if (altitudeM) {
+          setZoneLayer(map, baseCoordinates, MAP_CONFIG.RANGE_M_57, altitudeM);
+        } else {
+          setZoneLayer(map, baseCoordinates, MAP_CONFIG.RANGE_M_57, 100);
+        }
+      } else {
+        if (altitudeM) {
+          setZoneLayer(map, baseCoordinates, MAP_CONFIG.RANGE_M_37, altitudeM);
+        } else {
+          setZoneLayer(map, baseCoordinates, MAP_CONFIG.RANGE_M_37, 100);
+        }
+        setRange(3500);
+      }
+    },
+    [baseCoordinates, setRange],
+  );
+  // Cập nhật Zone và Measurement theo tọa độ mới
   useEffect(() => {
     const map = mapRef.current;
 
     // Map chưa load thì chưa khởi tạo Measurement
     if (!map || !mapReady) return;
-
-    // Cập nhật vùng FireZone theo tọa độ mới
-    setFireZoneLayer(map, baseCoordinates, MAP_CONFIG.FIRE_RANGE_M, 100);
-
+    updateRangeBaseCoordinates(map);
     // Khởi tạo Measurement theo tâm mới
     const cleanupMeasurement = setMeasurementTool(map, baseCoordinates);
 
     return () => {
       cleanupMeasurement();
     };
-  }, [mapReady, baseCoordinates]);
-  // Cập nhật vùng hỏa lực theo độ cao tốp máy bay đang chọn
+  }, [mapReady, baseCoordinates, updateRangeBaseCoordinates]);
+
   useEffect(() => {
-    if (!mapReady || !mapRef.current) return;
+    const map = mapRef.current;
+    if (!mapReady || !map) return;
 
     // altitude lưu theo hm (có thể là string) -> ép sang number rồi đổi sang m
     const altitudeHm = Number(aircraftSelected?.altitude);
     const altitudeM = Number.isFinite(altitudeHm) ? altitudeHm * 100 : 0;
 
-    setFireZoneLayer(
-      mapRef.current,
-      getBaseCoordinates(),
-      MAP_CONFIG.FIRE_RANGE_M,
-      altitudeM,
-    );
-  }, [mapReady, aircraftSelected?.altitude, aircraftSelected?.id]);
-  // Đồng bộ nháy theo TẤT CẢ máy bay, không phụ thuộc máy bay đang chọn
+    updateRangeBaseCoordinates(map, altitudeM);
+  }, [
+    mapReady,
+    aircraftSelected?.altitude,
+    aircraftSelected?.id,
+    baseCoordinates,
+    updateRangeBaseCoordinates,
+  ]);
 
-  // useEffect(() => {
-  //   const map = mapRef.current;
-  //   if (!map || !mapReady || !selectedAircraftId) return;
-  //   pinAircraft(map, selectedAircraftId);
-  //   console.log("selectedAircraftId ", selectedAircraftId);
-  // }, [selectedAircraftId, mapReady]);
-  // Context là nguồn dữ liệu chính.
-  // Props chỉ là phương án dự phòng.
   const aircraftList = contextAircrafts ?? propAircrafts;
   // ======================================
   // RECORDER + LỊCH XUẤT HIỆN
@@ -274,7 +290,7 @@ export default function MapView({
         const altitudeM = parseAltitudeM(aircraft.altitude);
         if (altitudeM === null) return false;
 
-        const radiusM = getFireZoneRadius(MAP_CONFIG.FIRE_RANGE_M, altitudeM);
+        const radiusM = getFireZoneRadius(MAP_CONFIG.RANGE_M_37, altitudeM);
 
         return isAircraftNearPoint(
           [lastPoint.lng, lastPoint.lat],

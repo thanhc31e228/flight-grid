@@ -18,7 +18,7 @@ const latestAircraftData = new Map<string, AirCraft>();
 const TEXT_OUTLINE =
   "text-shadow:-1px 0 #fff,1px 0 #fff,0 -1px #fff,0 1px #fff;";
 
-function buildFirstWaypointHtml(
+export function buildFirstWaypointHtml(
   aircraft: AirCraft,
   firstPoint: AirCraft["points"][number],
   direction: "left" | "right",
@@ -84,7 +84,9 @@ function buildFirstWaypointHtml(
 }
 
 /** Aircraft nằm bên phải tâm bản đồ thì label mở sang phải, ngược lại sang trái. */
-function getAircraftLabelDirection(aircraftLng: number): "left" | "right" {
+export function getAircraftLabelDirection(
+  aircraftLng: number,
+): "left" | "right" {
   return aircraftLng >= CENTER[0] ? "right" : "left";
 }
 

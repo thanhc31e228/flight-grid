@@ -1,6 +1,12 @@
-import type { Map as MapLibreMap, GeoJSONSource } from "maplibre-gl";
+import type { Map as MapLibreMap, GeoJSONSource, Marker } from "maplibre-gl";
 import type { AircraftFrame, ExerciseEntry } from "./playback.types";
 import { getTickRotation } from "../../map/layers/waypoint.rotation";
+import { createAnchorMarker } from "../../map/layers";
+import {
+  buildFirstWaypointHtml,
+  getAircraftLabelDirection,
+} from "../../map/layers/first-waypoint.label";
+import { AirCraft } from "../types/map.types";
 const A = "aircraft-playback-source",
   T = "aircraft-playback-trail-source";
 const W = "aircraft-playback-points-source";
@@ -12,7 +18,64 @@ const empty = (): GeoJSON.FeatureCollection => ({
   type: "FeatureCollection",
   features: [],
 });
+const playbackFirstWaypointMarkers = new Map<string, Marker>();
+function updatePlaybackFirstWaypointLabels(
+  map: MapLibreMap,
+  frames: AircraftFrame[],
+  aircrafts: ReadonlyMap<string, AirCraft>,
+) {
+  const activeIds = new Set<string>();
+
+  for (const frame of frames) {
+    // Chưa đến giờ xuất hiện thì không hiển thị label
+    if (frame.status === "waiting") continue;
+
+    const aircraft = aircrafts.get(frame.id);
+    const firstPoint = aircraft?.points[0];
+
+    if (!aircraft || !firstPoint) continue;
+
+    activeIds.add(frame.id);
+
+    const lngLat: [number, number] = [firstPoint.lng, firstPoint.lat];
+
+    let marker = playbackFirstWaypointMarkers.get(frame.id);
+
+    if (!marker) {
+      marker = createAnchorMarker(map, lngLat);
+
+      playbackFirstWaypointMarkers.set(frame.id, marker);
+    }
+
+    marker.setLngLat(lngLat);
+
+    const html = buildFirstWaypointHtml(
+      aircraft,
+      firstPoint,
+      getAircraftLabelDirection(firstPoint.lng),
+    );
+
+    const element = marker.getElement();
+
+    // Không rebuild DOM liên tục mỗi frame
+    if (element.dataset.labelHtml !== html) {
+      element.innerHTML = html;
+      element.dataset.labelHtml = html;
+    }
+  }
+
+  // Xóa label khi tua về trước thời điểm xuất hiện
+  playbackFirstWaypointMarkers.forEach((marker, id) => {
+    if (activeIds.has(id)) return;
+
+    marker.remove();
+    playbackFirstWaypointMarkers.delete(id);
+  });
+}
 export function addPlaybackLayer(map: MapLibreMap) {
+  if (map.getLayer("playback-first-waypoint-label")) {
+    map.removeLayer("playback-first-waypoint-label");
+  }
   for (const id of [A, T, W])
     if (!map.getSource(id))
       map.addSource(id, { type: "geojson", tolerance: 0, data: empty() });
@@ -24,6 +87,7 @@ export function addPlaybackLayer(map: MapLibreMap) {
       layout: { "line-cap": "round", "line-join": "round" },
       paint: { "line-color": ["get", "color"], "line-width": 2 },
     });
+
   if (!map.getLayer(WL))
     map.addLayer({
       id: WL,
@@ -95,35 +159,27 @@ export function addPlaybackLayer(map: MapLibreMap) {
         "icon-rotation-alignment": "map",
         "icon-allow-overlap": true,
         "icon-ignore-placement": true,
-        "text-field": ["get", "label"],
-        "text-size": 13,
-        "text-offset": [1.2, 0],
-        "text-anchor": "left",
-        "text-allow-overlap": true,
-        "text-ignore-placement": true,
       },
       paint: {
         "icon-color": ["get", "color"],
-        "text-color": ["get", "color"],
-        "text-halo-color": "#fff",
-        "text-halo-width": 1,
       },
     });
 }
 export function updatePlaybackFrames(
   map: MapLibreMap,
   frames: AircraftFrame[],
-  labels: ReadonlyMap<string, string> = new Map(),
   waypoints: ReadonlyMap<string, GeoJSON.Feature<GeoJSON.Point>[]> = new Map(),
+  aircrafts: ReadonlyMap<string, AirCraft> = new Map(),
 ) {
   const aircraft = empty(),
     trail = empty(),
     reached = empty();
   for (const f of frames) {
-    if (f.status !== "waiting")
+    if (f.status !== "waiting") {
       reached.features.push(
         ...(waypoints.get(f.id) ?? []).slice(0, f.currentPointIndex + 1),
       );
+    }
     if (f.visible && f.position)
       aircraft.features.push({
         type: "Feature",
@@ -131,7 +187,6 @@ export function updatePlaybackFrames(
           id: f.id,
           color: f.color,
           bearing: f.bearing,
-          label: labels.get(f.id) ?? f.id,
         },
         geometry: {
           type: "Point",
@@ -148,13 +203,21 @@ export function updatePlaybackFrames(
   (map.getSource(W) as GeoJSONSource | undefined)?.setData(reached);
   (map.getSource(A) as GeoJSONSource | undefined)?.setData(aircraft);
   (map.getSource(T) as GeoJSONSource | undefined)?.setData(trail);
+  updatePlaybackFirstWaypointLabels(map, frames, aircrafts);
 }
 export function clearPlaybackAircraft(map: MapLibreMap) {
   (map.getSource(A) as GeoJSONSource | undefined)?.setData(empty());
 }
 export function clearPlaybackTrail(map: MapLibreMap) {
   (map.getSource(T) as GeoJSONSource | undefined)?.setData(empty());
+
   (map.getSource(W) as GeoJSONSource | undefined)?.setData(empty());
+
+  playbackFirstWaypointMarkers.forEach((marker) => {
+    marker.remove();
+  });
+
+  playbackFirstWaypointMarkers.clear();
 }
 export function setOriginalRouteVisible(map: MapLibreMap, visible: boolean) {
   for (const id of ["route-line", "route-line-hover", "route-line-hitbox"])

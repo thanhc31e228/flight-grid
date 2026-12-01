@@ -446,23 +446,19 @@ export default function ExercisePanel({
 
       return;
     }
-
-    // Tạo bộ điều khiển bài tập nhiều máy bay
-    const labels = new Map(
-      playbackEntries.map(({ aircraft: a }) => [
-        String(a.id),
-        `${a.id}  ${a.aircraftCode ?? ""}\n${a.points[0]?.appearanceTime ?? a.appearanceTime ?? ""}  ${a.altitude ?? ""}`,
-      ]),
+    // Map lưu toàn bộ thông tin aircraft để tạo label đầu tốp
+    const aircraftsById = new Map<string, AirCraft>(
+      playbackEntries.map(({ aircraft }) => [String(aircraft.id), aircraft]),
     );
 
     const waypoints = buildPlaybackWaypoints(playbackEntries);
+
     const controller = createExercisePlayback(playbackEntries, {
-      segmentDuration: PLAYBACK_SEGMENT_DURATION, // 30s/chặng, thay cho 10_000
+      segmentDuration: PLAYBACK_SEGMENT_DURATION,
       speedMultiplier: 1,
 
-      // Mỗi frame cập nhật toàn bộ máy bay và trail
       onFrame: (frames) => {
-        updatePlaybackFrames(map, frames, labels, waypoints);
+        updatePlaybackFrames(map, frames, waypoints, aircraftsById);
       },
 
       onStateChange: (state) => {

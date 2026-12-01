@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -41,9 +42,9 @@ interface MapContextType {
   setBaseCoordinates: (coordinates: Coordinates) => void;
   baseCoordinates: Coordinates;
 
-  //range fire
-  rangeFire: number;
-  setRangeFire: React.Dispatch<React.SetStateAction<number>>;
+  //range
+  range: number;
+  setRange: (range: number) => void;
 }
 
 const MapContext = createContext<MapContextType | undefined>(undefined);
@@ -54,17 +55,16 @@ export default function MapProvider({ children }: { children: ReactNode }) {
   // ================= BASE MAP =================
   // Khởi tạo từ localStorage (chưa có thì loadMapStyleId tự ghi giá trị mặc định)
   const [mapStyleId, setMapStyleIdState] = useState<MapStyleId>(loadMapStyleId);
+  const rangeRef = useRef<number>(MAP_CONFIG.RANGE_M_37);
+  // ================= LAYER VISIBILITY =================
+  const [showAzimuth, setShowAzimuth] = useState(true);
+  const [showPlace, setShowPlace] = useState(true);
 
   // Đổi style và lưu vào localStorage
   const setMapStyleId = useCallback((id: MapStyleId) => {
     localStorage.setItem(MAP_CONFIG.STORAGE_KEY, id);
     setMapStyleIdState(id);
   }, []);
-
-  // ================= LAYER VISIBILITY =================
-  const [showAzimuth, setShowAzimuth] = useState(true);
-  const [showPlace, setShowPlace] = useState(true);
-
   // ================= BASE COORDINATES =================
   const [baseCoordinates, setBaseCoordinatesState] = useState<Coordinates>(
     () => {
@@ -87,12 +87,13 @@ export default function MapProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         console.error("Không thể đọc baseCoordinates:", error);
       }
-
-      return [...MAP_CONFIG.BASE_COORDINATES] as Coordinates;
+      // mặc định coordiante là của c31
+      return [...MAP_CONFIG.COORDINATES_OFFICE.c31] as Coordinates;
     },
   );
-  //================== RANGE FIRE========================
-  const [rangeFire, setRangeFire] = useState<number>(MAP_CONFIG.FIRE_RANGE_M);
+  const setRange = useCallback((range: number) => {
+    rangeRef.current = range;
+  }, []);
   // ================= UPDATE COORDINATES =================
   const setBaseCoordinates = useCallback((coordinates: Coordinates) => {
     setBaseCoordinatesState(coordinates);
@@ -119,8 +120,8 @@ export default function MapProvider({ children }: { children: ReactNode }) {
     () => ({
       gridSelected,
       commitGridSelected,
-      rangeFire,
-      setRangeFire,
+      range: rangeRef.current,
+      setRange,
       // Places
       placeSelected,
       setPlaceSelected,
@@ -140,8 +141,7 @@ export default function MapProvider({ children }: { children: ReactNode }) {
     [
       gridSelected,
       commitGridSelected,
-      rangeFire,
-      setRangeFire,
+      setRange,
       // Places
       placeSelected,
       setPlaceSelected,

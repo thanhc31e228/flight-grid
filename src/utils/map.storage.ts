@@ -21,12 +21,11 @@ export function getBaseCoordinates(): [number, number] {
     }
   }
 
-  setBaseCoordinates(MAP_CONFIG.BASE_COORDINATES);
-  return MAP_CONFIG.BASE_COORDINATES;
+  setBaseCoordinates(MAP_CONFIG.COORDINATES_OFFICE.c31);
+  return MAP_CONFIG.COORDINATES_OFFICE.c31;
 }
 
 /** Lưu tọa độ trung tâm bản đồ */
 export function setBaseCoordinates(coordinates: [number, number]): void {
   localStorage.setItem(BASE_COORDINATES_KEY, JSON.stringify(coordinates));
-  MAP_CONFIG.BASE_COORDINATES = [coordinates[0], coordinates[1]];
 }

@@ -6,7 +6,7 @@ export * from "./route.layers";
 export * from "./route.hover-events";
 export * from "./waypoint.update";
 export * from "./waypoint.layers";
-export * from "./fire-zone.layer";
+export * from "./zone.layer";
 export * from "./azimuth.layers";
 export * from "./place-label.toggle";
 export * from "./places.layers";

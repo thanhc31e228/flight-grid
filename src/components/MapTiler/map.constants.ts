@@ -1,6 +1,6 @@
 import { Place } from "../../features/places/place.types";
 
-// Tọa độ sân bay kép
+// Tọa độ sb
 export const CENTER: [number, number] = [106.263569, 21.394697];
 // export const CENTER: [number, number] = [106.272851, 21.395142];
 
