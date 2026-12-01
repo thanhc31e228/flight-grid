@@ -48,6 +48,7 @@ import { addPlaybackLayer } from "../MapTiler/playback/playback.layers";
 
 import ExercisePanel from "../controls/ExercisePanel";
 import { useUser } from "../../context/UserContext";
+import { isCoordinates57 } from "../../utils/funcUtils";
 
 // ======================================
 // TYPES
@@ -210,12 +211,7 @@ export default function MapView({
   }, [mapReady, setPlaceSelected]);
   const updateRangeBaseCoordinates = useCallback(
     (map: MapLibreMap, altitudeM?: number) => {
-      if (
-        (baseCoordinates[0] === MAP_CONFIG.COORDINATES_OFFICE.c4[0] &&
-          baseCoordinates[1] === MAP_CONFIG.COORDINATES_OFFICE.c4[1]) ||
-        (baseCoordinates[0] === MAP_CONFIG.COORDINATES_OFFICE.c5[0] &&
-          baseCoordinates[1] === MAP_CONFIG.COORDINATES_OFFICE.c5[1])
-      ) {
+      if (isCoordinates57(baseCoordinates)) {
         setRange(6000);
         if (altitudeM) {
           setZoneLayer(map, baseCoordinates, MAP_CONFIG.RANGE_M_57, altitudeM);
@@ -288,19 +284,26 @@ export default function MapView({
 
         const altitudeM = parseAltitudeM(aircraft.altitude);
         if (altitudeM === null) return false;
-
-        const radiusM = getZoneRadius(MAP_CONFIG.RANGE_M_37, altitudeM);
-
-        return isAircraftNearPoint(
-          [lastPoint.lng, lastPoint.lat],
-          baseCoords,
-          radiusM,
-        );
+        if (isCoordinates57(baseCoordinates)) {
+          const radiusM = getZoneRadius(MAP_CONFIG.RANGE_M_57, altitudeM);
+          return isAircraftNearPoint(
+            [lastPoint.lng, lastPoint.lat],
+            baseCoords,
+            radiusM,
+          );
+        } else {
+          const radiusM = getZoneRadius(MAP_CONFIG.RANGE_M_37, altitudeM);
+          return isAircraftNearPoint(
+            [lastPoint.lng, lastPoint.lat],
+            baseCoords,
+            radiusM,
+          );
+        }
       })
       .map((aircraft) => aircraft.id);
 
     syncWaypointPlaneBlink(map, nearIds);
-  }, [mapReady, aircraftList]);
+  }, [mapReady, aircraftList, baseCoordinates]);
   // Chỉ dừng animation khi component unmount
   useEffect(() => {
     return () => {
@@ -568,11 +571,10 @@ export default function MapView({
         mapRef.current = null;
       }
     };
-  }, []);
+  }, [setAircraftSelected]);
   return (
     <div className="relative h-full w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full bg-gray-100" />
-
       <ExercisePanel
         mapRef={mapRef}
         mapReady={mapReady}
