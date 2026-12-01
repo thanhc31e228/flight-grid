@@ -8,14 +8,22 @@ class WebSocketService {
 
   private onMessage: ((message: IMessage) => void) | null = null;
 
+  private onConnected: (() => void) | null = null;
+
   // =====================================
   // CONNECT
   // =====================================
 
-  connect(onMessage: (message: IMessage) => void) {
+  connect(onMessage: (message: IMessage) => void, onConnected?: () => void) {
     this.onMessage = onMessage;
+    this.onConnected = onConnected ?? null;
 
-    if (this.client?.active) return;
+    if (this.client?.active) {
+      if (this.client.connected) {
+        this.onConnected?.();
+      }
+      return;
+    }
 
     if (!this.baseApi) {
       console.error("[WS] Chưa cấu hình BASE_URL_BACKEND");
@@ -31,7 +39,6 @@ class WebSocketService {
 
     const client = new Client({
       webSocketFactory: () => {
-        // Lấy token mới nhất mỗi lần reconnect
         const accessToken = localStorage.getItem("accessToken") ?? "";
 
         return new SockJS(
@@ -51,7 +58,6 @@ class WebSocketService {
       },
 
       onConnect: () => {
-        // Bỏ qua client cũ nếu đã disconnect
         if (this.client !== client) return;
 
         console.log("[WS] Connected");
@@ -63,6 +69,9 @@ class WebSocketService {
         });
 
         console.log("[WS] Subscribed /topic/aircraft");
+
+        // Đồng bộ dữ liệu sau khi kết nối
+        this.onConnected?.();
       },
 
       onDisconnect: () => {
@@ -105,12 +114,9 @@ class WebSocketService {
         body: JSON.stringify(data),
       });
 
-      console.log("[WS SEND]", destination, data);
-
       return true;
     } catch (error) {
       console.error("[WS SEND ERROR]", error);
-
       return false;
     }
   }
@@ -127,13 +133,14 @@ class WebSocketService {
   // DISCONNECT
   // =====================================
 
-  disconnect() {
+  async disconnect(): Promise<void> {
     const client = this.client;
 
     this.client = null;
     this.onMessage = null;
+    this.onConnected = null;
 
-    return client?.deactivate();
+    await client?.deactivate();
   }
 }
 

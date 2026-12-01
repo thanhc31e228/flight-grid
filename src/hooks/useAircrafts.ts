@@ -9,8 +9,18 @@ import { getAircraftColor } from "../utils/aircraft-color";
 import { useUser } from "../context/UserContext";
 
 import { aircraftService } from "../services/aircraft/aircraft.service";
-import { AircraftAction } from "../types/aircraft-event.type";
-import { useAircraftSocket } from "./useAircraftSocket";
+import type { AircraftAction as ServerAction } from "../types/aircraft-event.type";
+
+type AircraftAction =
+  | ServerAction
+  | { type: "REMOVE_AIRCRAFT"; payload: { aircraftId: string } }
+  | { type: "UPDATE_SPEED"; payload: { aircraftId: string; speed: number } }
+  | {
+      type: "UPDATE_AIRCRAFT";
+      payload: { aircraftId: string; details: AirCraft };
+    }
+  | { type: "SET_ROUTE"; payload: { aircraftId: string; points: Point[] } };
+
 export type CreateAircraftInput = Omit<
   AirCraft,
   "createdBy" | "createdByUsername"
@@ -355,9 +365,23 @@ export function useAircrafts() {
         // ================================
 
         case "CLEAR_POINTS":
+        case "DELETE_AIRCRAFT":
         case "REMOVE_AIRCRAFT": {
           removeAircraftLocal(action.payload.aircraftId, scope);
 
+          break;
+        }
+
+        case "DELETE_POINT": {
+          const { aircraftId, pointIndex } = action.payload;
+          commitAircrafts(
+            source.current.map((a) =>
+              a.id === aircraftId
+                ? { ...a, points: a.points.filter((_, i) => i !== pointIndex) }
+                : a,
+            ),
+            scope,
+          );
           break;
         }
 
@@ -394,7 +418,7 @@ export function useAircrafts() {
   // ======================================
 
   const dispatchAction = useCallback(
-    (action: AircraftAction): boolean => {
+    async (action: AircraftAction): Promise<boolean> => {
       if (modeRef.current === "playback") return false;
       const currentUser = userRef.current;
 
@@ -478,40 +502,119 @@ export function useAircrafts() {
         applyAction(action, "recording");
         return true;
       }
-      // 6. Kiểm tra kết nối WebSocket
-      if (!aircraftService.isConnected()) {
-        console.warn("WebSocket chưa kết nối!");
-        return false;
+      // Live: REST is authoritative. Never apply delta events locally.
+      try {
+        switch (action.type) {
+          case "ADD_AIRCRAFT":
+            await aircraftService.addAircraft(action.payload);
+            break;
+          case "ADD_POINT":
+            await aircraftService.addPoint(
+              action.payload.aircraftId,
+              action.payload.point,
+            );
+            break;
+          case "UNDO_POINT":
+            await aircraftService.undoPoint(action.payload.aircraftId);
+            break;
+          case "DELETE_POINT":
+            await aircraftService.deletePoint(
+              action.payload.aircraftId,
+              action.payload.pointIndex,
+            );
+            break;
+          case "CLEAR_POINTS":
+            await aircraftService.clearPoints(action.payload.aircraftId);
+            break;
+          case "REMOVE_AIRCRAFT":
+          case "DELETE_AIRCRAFT":
+            await aircraftService.deleteAircraft(action.payload.aircraftId);
+            break;
+          case "UPDATE_SPEED": {
+            await aircraftService.updateSpeed(
+              action.payload.aircraftId,
+              action.payload.speed,
+            );
+
+            break;
+          }
+          default:
+            throw new Error(
+              "Backend chưa hỗ trợ thao tác này trong chế độ live",
+            );
+        }
+        return true;
+      } catch (error) {
+        console.error("[AIRCRAFT CRUD]", error);
+        throw error;
       }
-
-      // 7. Gửi WebSocket
-      const success = aircraftService.send(action);
-
-      if (!success) return false;
-
-      // 8. Cập nhật state local
-      applyAction(action, "live");
-
-      return true;
     },
     [applyAction, getAircraftById],
   );
 
-  // ======================================
-  // WEBSOCKET
-  // Nhận event từ người dùng khác
-  // ======================================
-  useAircraftSocket({
-    userId: user?.userId,
-    onAction: (action) => applyAction(action, "live"),
-  });
+  // Refresh snapshots instead of applying non-idempotent delta events.
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
+  const userId = user?.userId;
+  useEffect(() => {
+    let active = true;
+    let dirty = false;
+    let pending: Promise<void> | null = null;
+    commitAircrafts([], "live");
+    setSelectedAircraftId(null);
+    const refresh = (): Promise<void> => {
+      if (!active || userId == null) return Promise.resolve();
+      dirty = true;
+      if (pending) return pending;
+      pending = (async () => {
+        while (active && dirty) {
+          dirty = false;
+          const data = await aircraftService.getAllAircrafts();
+          if (!active) return;
+          if (dirty) continue;
+          commitAircrafts(data, "live");
+          if (modeRef.current === "live") {
+            setSelectedAircraftId((prev) =>
+              data.some((a) => a.id === prev) ? prev : null,
+            );
+          }
+        }
+      })().finally(() => {
+        pending = null;
+      });
+      return pending;
+    };
+    refreshRef.current = refresh;
+    const sync = () => {
+      void refresh().catch((error) => console.error("[AIRCRAFT SYNC]", error));
+    };
+    if (userId != null) {
+      aircraftService.connect(sync, sync);
+      sync();
+    }
+    return () => {
+      active = false;
+      refreshRef.current = async () => {};
+      void aircraftService.disconnect();
+    };
+  }, [userId, commitAircrafts]);
+
+  const execute = useCallback(
+    async (action: AircraftAction) => {
+      const scope = modeRef.current;
+      const success = await dispatchAction(action);
+      if (success && scope === "live") await refreshRef.current();
+      return success;
+    },
+    [dispatchAction],
+  );
+
   // ======================================
   // PUBLIC API
   // ======================================
 
   // Thêm máy bay
   const addAircraft = useCallback(
-    (aircraft: CreateAircraftInput): AirCraft | null => {
+    async (aircraft: CreateAircraftInput): Promise<AirCraft | null> => {
       const currentUser = userRef.current;
 
       if (!currentUser) {
@@ -525,7 +628,7 @@ export function useAircrafts() {
         createdByUsername: currentUser.username,
       };
 
-      const success = dispatchAction({
+      const success = await execute({
         type: "ADD_AIRCRAFT",
         payload: newAircraft,
       });
@@ -534,13 +637,13 @@ export function useAircrafts() {
 
       return getAircraftById(aircraft.id) ?? null;
     },
-    [dispatchAction, getAircraftById],
+    [execute, getAircraftById],
   );
 
   // Thêm point
   const addPoint = useCallback(
-    (aircraftId: string, point: Point): number => {
-      const success = dispatchAction({
+    async (aircraftId: string, point: Point): Promise<number> => {
+      const success = await execute({
         type: "ADD_POINT",
         payload: {
           aircraftId,
@@ -552,13 +655,13 @@ export function useAircrafts() {
 
       return getAircraftById(aircraftId)?.points.length ?? 0;
     },
-    [dispatchAction, getAircraftById],
+    [execute, getAircraftById],
   );
 
   // Cập nhật vận tốc
   const updateSpeed = useCallback(
     (aircraftId: string, speed: number) => {
-      return dispatchAction({
+      return execute({
         type: "UPDATE_SPEED",
         payload: {
           aircraftId,
@@ -566,13 +669,13 @@ export function useAircrafts() {
         },
       });
     },
-    [dispatchAction],
+    [execute],
   );
 
   // Cập nhật thông tin máy bay
   const updateAircraft = useCallback(
     (aircraftId: string, details: AirCraft) => {
-      return dispatchAction({
+      return execute({
         type: "UPDATE_AIRCRAFT",
         payload: {
           aircraftId,
@@ -580,13 +683,13 @@ export function useAircrafts() {
         },
       });
     },
-    [dispatchAction],
+    [execute],
   );
 
   // Xóa máy bay
   const removeAircraft = useCallback(
-    (aircraftId: string): number => {
-      dispatchAction({
+    async (aircraftId: string): Promise<number> => {
+      await execute({
         type: "REMOVE_AIRCRAFT",
         payload: {
           aircraftId,
@@ -595,13 +698,13 @@ export function useAircrafts() {
 
       return aircraftsRef.current.length;
     },
-    [dispatchAction],
+    [execute],
   );
 
   // Hoàn tác point
   const undoPoint = useCallback(
-    (aircraftId: string): number => {
-      const success = dispatchAction({
+    async (aircraftId: string): Promise<number> => {
+      const success = await execute({
         type: "UNDO_POINT",
         payload: {
           aircraftId,
@@ -614,26 +717,26 @@ export function useAircrafts() {
 
       return getAircraftById(aircraftId)?.points.length ?? 0;
     },
-    [dispatchAction, getAircraftById],
+    [execute, getAircraftById],
   );
 
   // Xóa toàn bộ point
   const clearPoints = useCallback(
     (aircraftId: string) => {
-      return dispatchAction({
+      return execute({
         type: "CLEAR_POINTS",
         payload: {
           aircraftId,
         },
       });
     },
-    [dispatchAction],
+    [execute],
   );
 
   // Thay thế đường bay
   const setRoute = useCallback(
     (aircraftId: string, points: Point[]) => {
-      return dispatchAction({
+      return execute({
         type: "SET_ROUTE",
         payload: {
           aircraftId,
@@ -641,7 +744,17 @@ export function useAircrafts() {
         },
       });
     },
-    [dispatchAction],
+    [execute],
+  );
+
+  const deletePoint = useCallback(
+    (aircraftId: string, pointIndex: number) => {
+      return execute({
+        type: "DELETE_POINT",
+        payload: { aircraftId, pointIndex },
+      });
+    },
+    [execute],
   );
 
   return {
@@ -674,6 +787,7 @@ export function useAircrafts() {
     removeAircraft,
     undoPoint,
     clearPoints,
+    deletePoint,
     setRoute,
   };
 }

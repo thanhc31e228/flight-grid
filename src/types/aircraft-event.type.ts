@@ -1,4 +1,4 @@
-import type { AirCraft, Point } from "../components/MapTiler/types/map.types";
+import type { AirCraft, Point } from "./aircraft.type";
 
 export type AircraftAction =
   | {
@@ -10,31 +10,35 @@ export type AircraftAction =
       payload: {
         aircraftId: string;
         point: Point;
+        speed?: number;
       };
     }
   | {
       type: "UNDO_POINT";
       payload: {
         aircraftId: string;
+        speed?: number;
+      };
+    }
+  | {
+      type: "DELETE_POINT";
+      payload: {
+        aircraftId: string;
+        pointIndex: number;
+        speed?: number;
       };
     }
   | {
       type: "CLEAR_POINTS";
       payload: {
         aircraftId: string;
+        speed?: number;
       };
     }
   | {
-      type: "REMOVE_AIRCRAFT";
+      type: "DELETE_AIRCRAFT";
       payload: {
         aircraftId: string;
-      };
-    }
-  | {
-      type: "UPDATE_AIRCRAFT";
-      payload: {
-        aircraftId: string;
-        details: AirCraft;
       };
     }
   | {
@@ -43,15 +47,9 @@ export type AircraftAction =
         aircraftId: string;
         speed: number;
       };
-    }
-  | {
-      type: "SET_ROUTE";
-      payload: {
-        aircraftId: string;
-        points: Point[];
-      };
     };
 
 export type AircraftEvent = AircraftAction & {
-  senderId: string;
+  userId: number;
+  timestamp: number;
 };

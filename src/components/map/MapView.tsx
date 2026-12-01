@@ -5,6 +5,7 @@ import {
   NavigationControl,
   setWorkerUrl,
   type MapMouseEvent,
+  type MapLayerMouseEvent,
   type ErrorEvent,
 } from "maplibre-gl";
 
@@ -56,7 +57,7 @@ import { isCoordinates57 } from "../../utils/funcUtils";
 
 type MapViewProps = {
   // Giữ prop này để không làm hỏng component cha hiện tại.
-  // Dữ liệu từ Context được ưu tiên.
+  // Dữ liệu aircraft chỉ lấy từ Context.
   aircrafts: AirCraft[];
   // Danh sách địa điểm: nguồn duy nhất là prop này (từ useLocations ở trang cha)
   places: Place[];
@@ -88,7 +89,6 @@ setWorkerUrl(
 // ======================================
 
 export default function MapView({
-  aircrafts: propAircrafts,
   onOpenGridContextMenu,
   gridLabels,
   focusTarget,
@@ -108,6 +108,7 @@ export default function MapView({
   const {
     selectedAircraftId,
     aircrafts: contextAircrafts,
+    aircraftsRef,
     addPoint,
     getLastPoint,
     setAircraftSelected,
@@ -148,16 +149,23 @@ export default function MapView({
     });
   }, [mapStyleId]);
   useEffect(() => {
-    const map = mapRef.current; // tên ref giữ map instance trong MapView
-    if (!map) return;
-    map.on("click", "points-layer", (e) => {
-      const feature = e.features?.[0];
-      if (!feature) return;
-      const properties = feature.properties;
-      if (properties?.aircraftId) {
-        setSelectedAircraftId(properties?.aircraftId);
+    const map = mapRef.current;
+
+    if (!map || !mapReady) return;
+
+    const handlePointClick = (e: MapLayerMouseEvent) => {
+      const aircraftId = e.features?.[0]?.properties?.aircraftId;
+
+      if (aircraftId != null) {
+        setSelectedAircraftId(String(aircraftId));
       }
-    });
+    };
+
+    map.on("click", "points-layer", handlePointClick);
+
+    return () => {
+      map.off("click", "points-layer", handlePointClick);
+    };
   }, [mapReady, setSelectedAircraftId]);
 
   const { places, showPlace, setPlaceSelected } = usePlaceContext();
@@ -261,7 +269,7 @@ export default function MapView({
     updateRangeBaseCoordinates,
   ]);
 
-  const aircraftList = contextAircrafts ?? propAircrafts;
+  const aircraftList = contextAircrafts;
   // ======================================
   // RECORDER + LỊCH XUẤT HIỆN
   // ======================================
@@ -314,8 +322,6 @@ export default function MapView({
   // LATEST VALUES REFS
   // ======================================
 
-  const aircraftsRef = useRef<AirCraft[]>(aircraftList);
-
   const selectedAircraftIdRef = useRef<string | null>(selectedAircraftId);
 
   const addPointRef = useRef(addPoint);
@@ -333,10 +339,6 @@ export default function MapView({
   // ======================================
   // SYNC REFS
   // ======================================
-
-  useEffect(() => {
-    aircraftsRef.current = aircraftList;
-  }, [aircraftList, mapReady]);
 
   useEffect(() => {
     selectedAircraftIdRef.current = selectedAircraftId;
@@ -506,8 +508,8 @@ export default function MapView({
       // Đăng ký click và waypoint.
       cleanupEvents = registerMapEvents(
         map,
-        (aircraftId, point) => {
-          return addPointRef.current(aircraftId, point);
+        async (aircraftId, point) => {
+          return await addPointRef.current(aircraftId, point);
         },
         () => selectedAircraftIdRef.current,
         (id) => getLastPointRef.current(id),

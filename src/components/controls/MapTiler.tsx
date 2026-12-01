@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import MapView from "../map/MapView";
 import MapControlPanel from "./MapControlPanel";
@@ -29,7 +29,6 @@ export default function MapTiler() {
     selectedAircraftId,
     setSelectedAircraftId,
     undoPoint,
-    updateSpeed,
     aircraftSelected,
   } = useAirCraftContext();
   // Máy bay đang được chọn
@@ -200,27 +199,35 @@ export default function MapTiler() {
 
   // Undo waypoint của máy bay đang chọn
   // Undo waypoint của máy bay đang chọn
-  const handleUndo = useCallback(() => {
-    if (!selectedAircraftId || !aircraftSelected) return 0;
+  const pendingUndoRef = useRef(new Set<string>());
 
-    const points = aircraftSelected.points;
+  const handleUndo = useCallback(async (): Promise<number> => {
+    if (!selectedAircraftId || !aircraftSelected) {
+      return 0;
+    }
 
-    // Sau khi xóa điểm cuối:
-    // -1 cũ sẽ trở thành điểm cuối mới
-    // -2 cũ sẽ trở thành điểm gần cuối mới
-    const previousPoint = points.at(-3);
-    const currentPoint = points.at(-2);
-    //tính lại tốc độ mới
-    const newSpeed =
-      previousPoint && currentPoint
-        ? calculateSpeed(previousPoint, currentPoint)
-        : 0;
-    // Xóa waypoint hiện tại
-    const remainingPoints = undoPoint(selectedAircraftId);
-    aircraftSelected.speed = newSpeed;
-    updateSpeed(aircraftSelected.id, newSpeed);
-    return remainingPoints;
-  }, [selectedAircraftId, aircraftSelected, undoPoint, updateSpeed]);
+    if (aircraftSelected.points.length === 0) {
+      return 0;
+    }
+
+    if (pendingUndoRef.current.has(selectedAircraftId)) {
+      return 0;
+    }
+
+    pendingUndoRef.current.add(selectedAircraftId);
+
+    try {
+      const remainingPoints = await undoPoint(selectedAircraftId);
+
+      return remainingPoints;
+    } catch (error) {
+      console.error("[UNDO_POINT ERROR]", error);
+
+      return 0;
+    } finally {
+      pendingUndoRef.current.delete(selectedAircraftId);
+    }
+  }, [selectedAircraftId, aircraftSelected, undoPoint]);
 
   // Lưu labels
   const handleSaveLabels = async (labels: string[]) => {
@@ -272,7 +279,11 @@ export default function MapTiler() {
 
       if (event.key === "Backspace") {
         event.preventDefault();
-        handleUndo();
+
+        // Không gửi request liên tục khi giữ phím
+        if (event.repeat) return;
+
+        void handleUndo();
       }
 
       if (event.key === "Escape") {
