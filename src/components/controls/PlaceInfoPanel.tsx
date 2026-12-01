@@ -5,18 +5,17 @@ type Props = {
   place: Place | null;
 };
 
-// Format tọa độ
 function formatCoordinate(value?: number) {
-  if (value === undefined || value === null) return null;
+  if (value == null || !Number.isFinite(value)) return null;
   return value.toFixed(6);
 }
 
-// Một dòng thông tin
 function Row({ label, value }: { label: string; value?: string | null }) {
   return (
-    <div className="flex justify-between gap-3 text-sm">
-      <span className="shrink-0 text-slate-500">{label}</span>
-      <span className="break-all text-right font-medium text-slate-900">
+    <div className="flex items-center justify-between gap-3 text-xs">
+      <span className="shrink-0 text-gray-500">{label}</span>
+
+      <span className="min-w-0 break-words text-right font-medium tabular-nums text-gray-900">
         {value || "—"}
       </span>
     </div>
@@ -29,39 +28,35 @@ export default function PlaceInfoPanel({ place }: Props) {
   if (!place) return null;
 
   return (
-    <div className="pointer-events-auto w-56 select-none rounded-md border border-slate-300 bg-white/80 text-slate-900 shadow-sm backdrop-blur-sm">
-      {/* Tiêu đề + nút đóng */}
-      <div className="flex items-center gap-2 px-3 py-2">
-        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-blue-500" />
-
-        <span className="flex-1 truncate text-sm font-semibold">
+    <div className="pointer-events-auto w-56 select-none rounded-md border border-gray-300 bg-white shadow-sm">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-3 py-2">
+        <h3 className="min-w-0 truncate text-sm font-semibold text-gray-900">
           {place.name || place.id}
-        </span>
+        </h3>
 
-        {/* Nút X: đóng panel và bỏ chọn place */}
         <button
           type="button"
           title="Đóng"
+          aria-label="Đóng"
           onClick={() => setPlaceSelected(null)}
-          className="shrink-0 rounded p-0.5 text-slate-500 hover:bg-slate-200 hover:text-slate-800"
+          className="shrink-0 rounded p-1 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900"
         >
           <svg
             viewBox="0 0 20 20"
-            className="h-4 w-4"
+            className="h-3.5 w-3.5"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2"
+            strokeWidth="1.5"
             strokeLinecap="round"
-            strokeLinejoin="round"
           >
             <path d="M5 5l10 10M15 5L5 15" />
           </svg>
         </button>
       </div>
 
-      {/* Thông tin */}
-      <div className="space-y-1 border-t border-slate-200 px-3 py-2">
-        <Row label="ID" value={place.id} />
+      {/* Information */}
+      <div className="space-y-2 px-3 py-3">
         <Row label="Điện thoại" value={place.phone} />
         <Row label="Vĩ độ" value={formatCoordinate(place.lat)} />
         <Row label="Kinh độ" value={formatCoordinate(place.lng)} />

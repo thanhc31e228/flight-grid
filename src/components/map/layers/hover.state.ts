@@ -80,28 +80,6 @@ export function setHover(
   applyHover(map);
 }
 
-// /** Click lần 1: ghim hiệu ứng; click lần 2 vào cùng aircraft: bỏ ghim và tắt luôn hiệu ứng. */
-// export function togglePinned(map: MapLibreMap, aircraftId: string) {
-//   const isUnpin = hoverState.pinned === aircraftId;
-
-//   hoverState.pinned = isUnpin ? null : aircraftId;
-
-//   if (isUnpin) {
-//     // Chuột vẫn đang nằm trên label nên chưa có mouseleave:
-//     // xóa hover thủ công để hiệu ứng tắt ngay lập tức.
-//     hoverState.label = null;
-//     if (hoverState.line === aircraftId) hoverState.line = null;
-//   }
-
-//   applyHover(map);
-// }
-// /** Click để ghim aircraft, không toggle unpin */
-// export function pinAircraft(map: MapLibreMap, aircraftId: string) {
-//   hoverState.pinned = aircraftId;
-
-//   applyHover(map);
-// }
-
 export function resetHover(map?: MapLibreMap) {
   hoverState.line = null;
   hoverState.label = null;
