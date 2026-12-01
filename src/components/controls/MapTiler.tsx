@@ -20,7 +20,6 @@ import LayerToggleMenu, { LayerVisibility } from "../map/MapLayersMenu";
 import MapTools from "./MapTools";
 import SystemOverview from "./SystemOverview";
 import { useMapContext } from "../../context/MapContext";
-import { calculateSpeed } from "../../utils/calFunc";
 import PlaceInfoPanel from "./PlaceInfoPanel";
 
 export default function MapTiler() {

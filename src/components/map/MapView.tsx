@@ -573,7 +573,7 @@ export default function MapView({
         mapRef.current = null;
       }
     };
-  }, [setAircraftSelected]);
+  }, [setAircraftSelected, aircraftsRef]);
   return (
     <div className="relative h-full w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full bg-gray-100" />
