@@ -4,13 +4,15 @@ import {
   useCallback,
   useContext,
   useMemo,
-  useRef,
   useState,
 } from "react";
 
 import { useMap } from "../hooks/useMap";
 import { MAP_CONFIG } from "../config/map.config";
-import { BASE_COORDINATES_KEY } from "../utils/map.storage";
+import {
+  getBaseCoordinates,
+  setBaseCoordinates as saveBaseCoordinates,
+} from "../utils/map.storage";
 import { loadMapStyleId, type MapStyleId } from "../features/map/baseMaps";
 import { Place } from "../features/places/place.types";
 
@@ -55,7 +57,7 @@ export default function MapProvider({ children }: { children: ReactNode }) {
   // ================= BASE MAP =================
   // Khởi tạo từ localStorage (chưa có thì loadMapStyleId tự ghi giá trị mặc định)
   const [mapStyleId, setMapStyleIdState] = useState<MapStyleId>(loadMapStyleId);
-  const rangeRef = useRef<number>(MAP_CONFIG.RANGE_M_37);
+  const [range, setRange] = useState<number>(MAP_CONFIG.RANGE_M_37);
   // ================= LAYER VISIBILITY =================
   const [showAzimuth, setShowAzimuth] = useState(true);
   const [showPlace, setShowPlace] = useState(true);
@@ -66,43 +68,14 @@ export default function MapProvider({ children }: { children: ReactNode }) {
     setMapStyleIdState(id);
   }, []);
   // ================= BASE COORDINATES =================
-  const [baseCoordinates, setBaseCoordinatesState] = useState<Coordinates>(
-    () => {
-      try {
-        const saved = localStorage.getItem(BASE_COORDINATES_KEY);
-
-        if (saved) {
-          const coordinates: unknown = JSON.parse(saved);
-
-          if (
-            Array.isArray(coordinates) &&
-            coordinates.length === 2 &&
-            coordinates.every(
-              (value) => typeof value === "number" && Number.isFinite(value),
-            )
-          ) {
-            return coordinates as Coordinates;
-          }
-        }
-      } catch (error) {
-        console.error("Không thể đọc baseCoordinates:", error);
-      }
-      // mặc định coordiante là của c31
-      return [...MAP_CONFIG.COORDINATES_OFFICE.c31] as Coordinates;
-    },
-  );
-  const setRange = useCallback((range: number) => {
-    rangeRef.current = range;
-  }, []);
+  const [baseCoordinates, setBaseCoordinatesState] =
+    useState<Coordinates>(getBaseCoordinates);
   // ================= UPDATE COORDINATES =================
   const setBaseCoordinates = useCallback((coordinates: Coordinates) => {
-    setBaseCoordinatesState(coordinates);
+    const next: Coordinates = [...coordinates];
 
-    try {
-      localStorage.setItem(BASE_COORDINATES_KEY, JSON.stringify(coordinates));
-    } catch (error) {
-      console.error("Không thể lưu baseCoordinates:", error);
-    }
+    setBaseCoordinatesState(next);
+    saveBaseCoordinates(next);
   }, []);
 
   // ================= TOGGLE AZIMUTH =================
@@ -120,9 +93,10 @@ export default function MapProvider({ children }: { children: ReactNode }) {
     () => ({
       gridSelected,
       commitGridSelected,
-      range: rangeRef.current,
+
+      range,
       setRange,
-      // Places
+
       placeSelected,
       setPlaceSelected,
 
@@ -141,17 +115,22 @@ export default function MapProvider({ children }: { children: ReactNode }) {
     [
       gridSelected,
       commitGridSelected,
+
+      range,
       setRange,
-      // Places
+
       placeSelected,
       setPlaceSelected,
 
       mapStyleId,
       setMapStyleId,
+
       showAzimuth,
       showPlace,
+      setShowAzimuth,
       toggleAzimuth,
       togglePlace,
+
       baseCoordinates,
       setBaseCoordinates,
     ],

@@ -2,30 +2,38 @@ import { MAP_CONFIG } from "../config/map.config";
 
 export const BASE_COORDINATES_KEY = "base_coordinates";
 
-export function getBaseCoordinates(): [number, number] {
-  const saved = localStorage.getItem(BASE_COORDINATES_KEY);
+export type Coordinates = [lng: number, lat: number];
 
-  if (saved) {
-    try {
-      const coordinates = JSON.parse(saved);
+export function getBaseCoordinates(): Coordinates {
+  try {
+    const saved = localStorage.getItem(BASE_COORDINATES_KEY);
+
+    if (saved) {
+      const coordinates: unknown = JSON.parse(saved);
 
       if (
         Array.isArray(coordinates) &&
         coordinates.length === 2 &&
-        coordinates.every((value) => typeof value === "number")
+        coordinates.every(
+          (value) => typeof value === "number" && Number.isFinite(value),
+        ) &&
+        Math.abs(coordinates[0]) <= 180 &&
+        Math.abs(coordinates[1]) <= 90
       ) {
-        return coordinates as [number, number];
+        return coordinates as Coordinates;
       }
-    } catch {
-      // Dữ liệu lỗi thì fallback
     }
+  } catch (error) {
+    console.error("Không thể đọc baseCoordinates:", error);
   }
 
-  setBaseCoordinates(MAP_CONFIG.COORDINATES_OFFICE.c31);
-  return MAP_CONFIG.COORDINATES_OFFICE.c31;
+  return [...MAP_CONFIG.COORDINATES_OFFICE.c31];
 }
 
-/** Lưu tọa độ trung tâm bản đồ */
-export function setBaseCoordinates(coordinates: [number, number]): void {
-  localStorage.setItem(BASE_COORDINATES_KEY, JSON.stringify(coordinates));
+export function setBaseCoordinates(coordinates: Coordinates): void {
+  try {
+    localStorage.setItem(BASE_COORDINATES_KEY, JSON.stringify(coordinates));
+  } catch (error) {
+    console.error("Không thể lưu baseCoordinates:", error);
+  }
 }

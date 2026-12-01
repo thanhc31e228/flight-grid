@@ -121,7 +121,6 @@ export default function MapView({
     baseCoordinates,
     mapStyleId,
     setRange,
-    range,
   } = useMapContext();
   const { user } = useUser();
 
@@ -427,7 +426,13 @@ export default function MapView({
     //   y: e.originalEvent.clientY,
     // });
   };
+  useEffect(() => {
+    const map = mapRef.current;
 
+    if (!map || !mapReady) return;
+
+    map.setCenter(baseCoordinates);
+  }, [mapReady, baseCoordinates]);
   useEffect(() => {
     const container = containerRef.current;
     if (!container || !API_KEY) {
