@@ -1,26 +1,171 @@
-import { useCallback, useState } from "react";
-import { Place } from "../features/places/place.types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-const DEFAULT_PLACES: Place[] = [
-  {
-    id: "bchqs",
-    name: "BCHQS Xã Lạng Giang",
-    phone: "0xxx xxx xxx",
-    lat: 21.363411,
-    lng: 106.265561,
-  },
-];
+import type { Place, CreatePlaceRequest } from "../features/places/place.types";
+
+import { useUser } from "../context/UserContext";
+import { placeService } from "../services/places/place.service";
 
 export function usePlaces() {
-  const [places, setPlaces] = useState<Place[]>([...DEFAULT_PLACES]);
+  const { user } = useUser();
 
-  const addLocation = useCallback((data: Omit<Place, "id">) => {
-    setPlaces((prev) => [...prev, { ...data, id: crypto.randomUUID() }]);
+  const userId = user?.userId;
+  const [showPlace, setShowPlace] = useState(true);
+
+  const [places, setPlaces] = useState<Place[]>([]);
+
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+
+  const [isLoading, setIsLoading] = useState(false);
+
+  const [error, setError] = useState("");
+
+  const requestVersion = useRef(0);
+
+  // ==================== SELECTED PLACE ====================
+
+  const placeSelected = useMemo(() => {
+    return places.find((place) => place.id === selectedPlaceId) ?? null;
+  }, [places, selectedPlaceId]);
+
+  const setPlaceSelected = useCallback((place: Place | null) => {
+    setSelectedPlaceId(place?.id ?? null);
   }, []);
 
-  const removeLocation = useCallback((id: string) => {
-    setPlaces((prev) => prev.filter((loc) => loc.id !== id));
+  const togglePlace = useCallback(() => {
+    setShowPlace((prev) => !prev);
   }, []);
+  // ==================== LOAD ====================
 
-  return { locations: places, addLocation, removeLocation };
+  const loadPlaces = useCallback(async () => {
+    if (!userId) return;
+
+    const version = ++requestVersion.current;
+
+    setIsLoading(true);
+    setError("");
+
+    try {
+      const result = await placeService.getAllPlaces();
+
+      if (version !== requestVersion.current) return;
+
+      setPlaces(result);
+
+      setSelectedPlaceId((currentId) => {
+        if (
+          currentId &&
+          !result.some((place: Place) => place.id === currentId)
+        ) {
+          return null;
+        }
+
+        return currentId;
+      });
+    } catch (error) {
+      if (version !== requestVersion.current) return;
+
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Không thể tải danh sách địa điểm",
+      );
+    } finally {
+      if (version === requestVersion.current) {
+        setIsLoading(false);
+      }
+    }
+  }, [userId]);
+
+  // ==================== INITIAL LOAD ====================
+
+  useEffect(() => {
+    setPlaces([]);
+    setSelectedPlaceId(null);
+    setError("");
+    setIsLoading(false);
+
+    if (userId) {
+      void loadPlaces();
+    }
+
+    return () => {
+      requestVersion.current++;
+    };
+  }, [userId, loadPlaces]);
+
+  // ==================== ADD PLACE ====================
+
+  const addPlace = useCallback(
+    async (data: CreatePlaceRequest): Promise<Place> => {
+      if (!userId) {
+        throw new Error("Bạn chưa đăng nhập");
+      }
+
+      const place = await placeService.addPlace(data);
+
+      setPlaces((previous) => {
+        const next = previous.filter((item) => item.id !== place.id);
+
+        return [...next, place].sort((a, b) =>
+          a.name.localeCompare(b.name, "vi"),
+        );
+      });
+
+      // Đồng bộ lại dữ liệu từ server
+      void loadPlaces();
+
+      return place;
+    },
+    [userId, loadPlaces],
+  );
+
+  // ==================== DELETE PLACE ====================
+
+  const removePlace = useCallback(
+    async (id: string): Promise<void> => {
+      if (!userId) {
+        throw new Error("Bạn chưa đăng nhập");
+      }
+
+      await placeService.deletePlace(id);
+
+      setPlaces((previous) => previous.filter((place) => place.id !== id));
+
+      setSelectedPlaceId((currentId) => (currentId === id ? null : currentId));
+
+      void loadPlaces();
+    },
+    [userId, loadPlaces],
+  );
+
+  // ==================== GET BY ID ====================
+
+  const getPlaceById = useCallback(
+    (id: string) => {
+      return places.find((place) => place.id === id);
+    },
+    [places],
+  );
+
+  return {
+    places,
+    placeSelected,
+    selectedPlaceId,
+
+    setPlaceSelected,
+    setSelectedPlaceId,
+
+    addPlace,
+    removePlace,
+    getPlaceById,
+    loadPlaces,
+
+    // Layer visibility
+    showPlace,
+    setShowPlace,
+    togglePlace,
+
+    isLoading,
+    error,
+  };
 }

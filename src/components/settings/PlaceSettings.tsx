@@ -60,7 +60,6 @@ export default function PlaceSettings({ onFocus }: Props) {
     }
 
     addPlace({
-      id: name.trim(),
       name: name.trim(),
       phone: phone.trim(),
       ...parsed,

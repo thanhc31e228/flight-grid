@@ -4,10 +4,10 @@ import MapTiler from "./components/controls/MapTiler";
 
 import MakerProvider from "./context/MakerContext";
 import MapProvider from "./context/MapContext";
-import { PlaceProvider } from "./context/PlaceContext";
 import { UserProvider, useUser } from "./context/UserContext";
 import LoginPage from "./components/pages/LoginPage";
 import { OrganizationProvider } from "./context/OrganizationContext";
+import PlaceProvider from "./context/PlaceContext";
 
 function ProtectedMap() {
   const { user } = useUser();
