@@ -22,7 +22,6 @@ import SystemOverview from "./SystemOverview";
 import { useMapContext } from "../../context/MapContext";
 import { calculateSpeed } from "../../utils/calFunc";
 import PlaceInfoPanel from "./PlaceInfoPanel";
-import OrganizationTabs from "./OrganizationTabs";
 
 export default function MapTiler() {
   const {
@@ -409,10 +408,6 @@ export default function MapTiler() {
                       ☰ Bảng điều khiển
                     </button>
                   )}
-
-                  {/* Tab cơ quan - THÊM MỚI */}
-                  <OrganizationTabs />
-
                   {/* Menu layer */}
                   <LayerToggleMenu value={layers} onChange={setLayers} />
 
@@ -422,12 +417,6 @@ export default function MapTiler() {
                     className="pointer-events-auto relative"
                   />
                 </div>
-
-                {/* <MapTools
-                  onCenter={handleCenterMap}
-                  onFocusAircraft={handleFocusAircraft}
-                  canFocusAircraft={!!lastPoint}
-                /> */}
               </div>
 
               <MapTools
