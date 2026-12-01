@@ -8,6 +8,7 @@ import {
 
 export const ORGANIZATIONS = [
   { id: "C4", name: "C4" },
+  { id: "C5", name: "C5" },
   { id: "C31", name: "C31" },
   { id: "C32", name: "C32" },
 ] as const;

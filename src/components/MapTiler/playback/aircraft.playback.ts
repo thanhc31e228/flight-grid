@@ -186,45 +186,59 @@ export function createAircraftTrack(
       };
     }
 
+    // Xác định point hiện tại
+    const currentPointIndex = Math.min(
+      Math.floor(t / segmentDuration),
+      points.length - 1,
+    );
+
+    // Thời gian cố định tại point hiện tại
+    const snappedTime = currentPointIndex * segmentDuration;
+
+    // Giữ nguyên timeline đường cong
     const { coords, times } = timeline;
 
-    const k = findIndex(times, t);
+    const k = findIndex(times, snappedTime);
     const from = coords[k];
     const to = coords[k + 1];
 
     const span = times[k + 1] - times[k];
-    const ratio =
-      span > 0 ? Math.min(Math.max((t - times[k]) / span, 0), 1) : 1;
 
-    const position: Coord = [
+    const ratio =
+      span > 0 ? Math.min(Math.max((snappedTime - times[k]) / span, 0), 1) : 1;
+
+    // Vị trí cuối của vệt bay trên đường cong
+    const trailPosition: Coord = [
       from[0] + (to[0] - from[0]) * ratio,
       from[1] + (to[1] - from[1]) * ratio,
     ];
 
-    // Hướng bay: lấy theo đoạn nhỏ hiện tại rồi làm mượt
+    // Máy bay nhảy trực tiếp đến point gốc
+    const position = points[currentPointIndex];
+
+    // Giữ nguyên xử lý hướng bay
     if (planarDistance(from, to) > 0) {
       const target = calculateBearing(from, to);
+
       displayBearing =
         displayBearing === null
           ? target
           : lerpAngle(displayBearing, target, BEARING_SMOOTHING);
     }
 
-    const currentPointIndex =
-      t >= duration
-        ? points.length - 1
-        : Math.min(Math.floor(t / segmentDuration), points.length - 1);
-
-    // Đường đã đi: các đỉnh phía trước + vị trí hiện tại
+    // Vệt bay vẫn sử dụng các tọa độ đã bo cong
     const trail = coords.slice(0, k + 1);
-    trail.push(position);
+    trail.push(trailPosition);
 
     return {
       id,
       color,
       status,
       visible,
-      position: { lng: position[0], lat: position[1] },
+      position: {
+        lng: position.lng,
+        lat: position.lat,
+      },
       bearing: displayBearing ?? 0,
       trail,
       currentPointIndex,
