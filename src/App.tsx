@@ -7,6 +7,7 @@ import MapProvider from "./context/MapContext";
 import { PlaceProvider } from "./context/PlaceContext";
 import { UserProvider, useUser } from "./context/UserContext";
 import LoginPage from "./components/pages/LoginPage";
+import { OrganizationProvider } from "./context/OrganizationContext";
 
 function ProtectedMap() {
   const { user } = useUser();
@@ -18,11 +19,13 @@ function ProtectedMap() {
 
   return (
     <MapProvider>
-      <MakerProvider>
-        <PlaceProvider>
-          <MapTiler />
-        </PlaceProvider>
-      </MakerProvider>
+      <OrganizationProvider>
+        <MakerProvider>
+          <PlaceProvider>
+            <MapTiler />
+          </PlaceProvider>
+        </MakerProvider>
+      </OrganizationProvider>
     </MapProvider>
   );
 }

@@ -22,6 +22,7 @@ import SystemOverview from "./SystemOverview";
 import { useMapContext } from "../../context/MapContext";
 import { calculateSpeed } from "../../utils/calFunc";
 import PlaceInfoPanel from "./PlaceInfoPanel";
+import OrganizationTabs from "./OrganizationTabs";
 
 export default function MapTiler() {
   const {
@@ -397,21 +398,36 @@ export default function MapTiler() {
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
             {/* ---- Hàng trên: nút mở panel (trái) | chọn tốp (phải) ---- */}
             <div className="flex shrink-0 items-start justify-between gap-3">
-              <div className="flex min-w-0 flex-wrap items-start gap-2">
-                {!isPanelOpen && (
-                  <button
-                    type="button"
-                    onClick={() => setIsPanelOpen(true)}
-                    className={`${SURFACE} h-8 px-3 text-xs font-medium text-gray-700 hover:bg-gray-50`}
-                  >
-                    ☰ Bảng điều khiển
-                  </button>
-                )}
-                <LayerToggleMenu value={layers} onChange={setLayers} />
-                <div
-                  id="exercise-toolbar-slot"
-                  className="pointer-events-auto relative"
-                />
+              <div className="flex shrink-0 items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-wrap items-start gap-2">
+                  {!isPanelOpen && (
+                    <button
+                      type="button"
+                      onClick={() => setIsPanelOpen(true)}
+                      className={`${SURFACE} h-8 px-3 text-xs font-medium text-gray-700 hover:bg-gray-50`}
+                    >
+                      ☰ Bảng điều khiển
+                    </button>
+                  )}
+
+                  {/* Tab cơ quan - THÊM MỚI */}
+                  <OrganizationTabs />
+
+                  {/* Menu layer */}
+                  <LayerToggleMenu value={layers} onChange={setLayers} />
+
+                  {/* Bài tập */}
+                  <div
+                    id="exercise-toolbar-slot"
+                    className="pointer-events-auto relative"
+                  />
+                </div>
+
+                {/* <MapTools
+                  onCenter={handleCenterMap}
+                  onFocusAircraft={handleFocusAircraft}
+                  canFocusAircraft={!!lastPoint}
+                /> */}
               </div>
 
               <MapTools
