@@ -42,7 +42,7 @@ import {
   stopWaypointPlaneBlink,
   syncWaypointPlaneBlink,
 } from "./layers/waypoint.animation";
-import { getFireZoneRadius } from "./layers/layer.utils";
+import { getZoneRadius } from "./layers/layer.utils";
 import type { PlaybackController } from "../MapTiler/playback/playback.types";
 import { addPlaybackLayer } from "../MapTiler/playback/playback.layers";
 
@@ -289,7 +289,7 @@ export default function MapView({
         const altitudeM = parseAltitudeM(aircraft.altitude);
         if (altitudeM === null) return false;
 
-        const radiusM = getFireZoneRadius(MAP_CONFIG.RANGE_M_37, altitudeM);
+        const radiusM = getZoneRadius(MAP_CONFIG.RANGE_M_37, altitudeM);
 
         return isAircraftNearPoint(
           [lastPoint.lng, lastPoint.lat],

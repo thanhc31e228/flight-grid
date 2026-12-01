@@ -1,7 +1,7 @@
 import circle from "@turf/circle";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import type { FeatureCollection, Polygon } from "geojson";
-import { getFireZoneRadius } from "./layer.utils";
+import { getZoneRadius } from "./layer.utils";
 
 const ZONE_SOURCE = "base-zone";
 
@@ -18,7 +18,7 @@ export function setZoneLayer(
   range: number, // cự ly  (m)
   altitude: number, // độ cao máy bay (m), nhớ đổi hm -> m (hm * 100)
 ) {
-  const radiusM = getFireZoneRadius(range, altitude);
+  const radiusM = getZoneRadius(range, altitude);
 
   // Bán kính = 0 thì không vẽ vùng
   const data =
