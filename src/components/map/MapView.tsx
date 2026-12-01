@@ -50,6 +50,7 @@ import { addPlaybackLayer } from "../MapTiler/playback/playback.layers";
 import ExercisePanel from "../controls/ExercisePanel";
 import { useUser } from "../../context/UserContext";
 import { isCoordinates57 } from "../../utils/funcUtils";
+import { configureMapLabels } from "../settings/mapLabels";
 
 // ======================================
 // TYPES
@@ -456,15 +457,34 @@ export default function MapView({
     // Lấy style từ localStorage, chưa có thì hàm tự ghi giá trị mặc định
     const initialStyleId = loadMapStyleId();
     appliedStyleRef.current = initialStyleId;
-
     const map = new MapLibreMap({
       container,
       style: `${getMapStyleUrl(initialStyleId)}?key=${API_KEY}`,
       center: MAP_CONFIG.CENTER_GRID,
       zoom: MAP_CONFIG.INITIAL_ZOOM,
+
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
+
+      locale: {
+        "NavigationControl.ZoomIn": "Phóng to",
+        "NavigationControl.ZoomOut": "Thu nhỏ",
+        "NavigationControl.ResetBearing": "Xoay về hướng Bắc",
+
+        "FullscreenControl.Enter": "Toàn màn hình",
+        "FullscreenControl.Exit": "Thoát toàn màn hình",
+
+        "GeolocateControl.FindMyLocation": "Tìm vị trí của tôi",
+        "GeolocateControl.LocationNotAvailable": "Không xác định được vị trí",
+
+        "AttributionControl.ToggleAttribution": "Thông tin bản đồ",
+
+        "ScaleControl.Meters": "m",
+        "ScaleControl.Kilometers": "km",
+
+        "Popup.Close": "Đóng",
+      },
     });
     mapRef.current = map;
     map.addControl(new NavigationControl(), "bottom-right");
@@ -544,7 +564,10 @@ export default function MapView({
 
     map.on("load", handleLoad);
     map.on("error", handleError);
-
+    map.on("style.load", () => {
+      configureMapLabels(map);
+      // setMapLanguage(map, "vi");
+    });
     // ======================================
     // CLEANUP
     // ======================================
