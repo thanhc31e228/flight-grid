@@ -7,6 +7,7 @@ import {
   type MapMouseEvent,
   type MapLayerMouseEvent,
   type ErrorEvent,
+  GeolocateControl,
 } from "maplibre-gl";
 
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -49,6 +50,7 @@ import ExercisePanel from "../controls/ExercisePanel";
 import { useUser } from "../../context/UserContext";
 import { isCoordinates57 } from "../../utils/funcUtils";
 import { configureMapLabels } from "../settings/mapLabels";
+import { MapFocusTarget } from "../../features/map/map-focus.types";
 
 // ======================================
 // TYPES
@@ -57,11 +59,7 @@ import { configureMapLabels } from "../settings/mapLabels";
 type MapViewProps = {
   aircrafts: AirCraft[];
 
-  focusTarget?: {
-    lat: number;
-    lng: number;
-    nonce: number;
-  } | null;
+  focusTarget?: MapFocusTarget | null;
 
   onOpenGridContextMenu: (data: {
     cell: GridCell;
@@ -96,6 +94,9 @@ export default function MapView({
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+
+  // Mức zoom trước khi kích hoạt chế độ focus
+  const previousZoomRef = useRef<number | null>(null);
   // Map đã load xong và đã khởi tạo layer chưa.
   // Dùng state (không dùng ref) để các effect phía dưới chạy lại khi map sẵn sàng.
   const [mapReady, setMapReady] = useState(false);
@@ -374,11 +375,44 @@ export default function MapView({
   // Bay tới địa điểm được chọn
   useEffect(() => {
     const map = mapRef.current;
+
     if (!map || !mapReady || !focusTarget) return;
 
+    // Dừng animation trước đó nếu đang chạy
+    map.stop();
+
+    // Khôi phục mức zoom ban đầu
+    if (focusTarget.type === "restore") {
+      const previousZoom = previousZoomRef.current;
+
+      if (previousZoom === null) return;
+
+      previousZoomRef.current = null;
+
+      map.easeTo({
+        zoom: previousZoom,
+        duration: 600,
+        essential: true,
+      });
+
+      return;
+    }
+
+    // Lưu zoom trước khi focus lần đầu
+    if (focusTarget.toggle) {
+      if (previousZoomRef.current === null) {
+        previousZoomRef.current = map.getZoom();
+      }
+    } else {
+      // Focus địa điểm thông thường
+      previousZoomRef.current = null;
+    }
+
+    // Focus đến tọa độ được yêu cầu
     map.flyTo({
-      center: [focusTarget.lng, focusTarget.lat], // MapLibre là [lng, lat], đừng đảo
+      center: [focusTarget.lng, focusTarget.lat],
       zoom: Math.max(map.getZoom(), 14),
+      duration: 800,
       essential: true,
     });
   }, [mapReady, focusTarget]);
@@ -471,6 +505,23 @@ export default function MapView({
     });
     mapRef.current = map;
     map.addControl(new NavigationControl(), "bottom-right");
+    const geolocateControl = new GeolocateControl({
+      positionOptions: {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 0,
+      },
+
+      trackUserLocation: true,
+      showUserLocation: true,
+      showAccuracyCircle: true,
+
+      fitBoundsOptions: {
+        maxZoom: 15,
+      },
+    });
+
+    map.addControl(geolocateControl, "bottom-right");
 
     // ======================================
     // MAP LOAD

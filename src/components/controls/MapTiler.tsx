@@ -17,10 +17,11 @@ import { Place } from "../../features/places/place.types";
 import SettingsPage from "../settings/SettingsPage";
 import { usePlaceContext } from "../../context/PlaceContext";
 import LayerToggleMenu, { LayerVisibility } from "../map/MapLayersMenu";
-import MapTools from "./MapTools";
+import MapTools, { FocusMode } from "./MapTools";
 import SystemOverview from "./SystemOverview";
 import { useMapContext } from "../../context/MapContext";
 import PlaceInfoPanel from "./PlaceInfoPanel";
+import { MapFocusTarget } from "../../features/map/map-focus.types";
 
 export default function MapTiler() {
   const {
@@ -39,14 +40,27 @@ export default function MapTiler() {
   // Đóng/mở panel địa điểm
 
   // Yêu cầu bay tới 1 địa điểm. nonce đổi mỗi lần bấm để bấm lại cùng 1 chỗ vẫn chạy
-  const [focusTarget, setFocusTarget] = useState<{
-    lat: number;
-    lng: number;
-    nonce: number;
-  } | null>(null);
+  const [focusTarget, setFocusTarget] = useState<MapFocusTarget | null>(null);
 
+  const [focusMode, setFocusMode] = useState<FocusMode>(null);
+  const restoreFocus = () => {
+    setFocusMode(null);
+
+    setFocusTarget({
+      type: "restore",
+      nonce: Date.now(),
+    });
+  };
   const handleFocusPlace = useCallback((place: Place) => {
-    setFocusTarget({ lat: place.lat, lng: place.lng, nonce: Date.now() });
+    setFocusMode(null);
+
+    setFocusTarget({
+      type: "focus",
+      lat: place.lat,
+      lng: place.lng,
+      nonce: Date.now(),
+      toggle: false,
+    });
   }, []);
   const DEFAULT_GRID_LABELS = [
     "47",
@@ -247,18 +261,42 @@ export default function MapTiler() {
 
   const lastPoint = aircraftSelected?.points.at(-1);
   const handleCenterMap = () => {
+    // Click lần thứ hai
+    if (focusMode === "center") {
+      restoreFocus();
+      return;
+    }
+
+    // Click lần đầu
+    setFocusMode("center");
+
     setFocusTarget({
+      type: "focus",
       lng: baseCoordinates[0],
       lat: baseCoordinates[1],
       nonce: Date.now(),
+      toggle: true,
     });
   };
+
   const handleFocusAircraft = () => {
+    // Click lần thứ hai
+    if (focusMode === "aircraft") {
+      restoreFocus();
+      return;
+    }
+
     if (!lastPoint) return;
+
+    // Click lần đầu
+    setFocusMode("aircraft");
+
     setFocusTarget({
+      type: "focus",
       lng: lastPoint.lng,
       lat: lastPoint.lat,
       nonce: Date.now(),
+      toggle: true,
     });
   };
 
@@ -433,6 +471,7 @@ export default function MapTiler() {
                 onCenter={handleCenterMap}
                 onFocusAircraft={handleFocusAircraft}
                 canFocusAircraft={!!lastPoint}
+                focusMode={focusMode}
               />
             </div>
 
