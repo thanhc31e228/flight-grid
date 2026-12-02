@@ -33,7 +33,7 @@ export default function MapTiler() {
   // Máy bay đang được chọn
   // Danh sách tọa độ mặc định
   // Danh sách địa điểm
-  const { places, placeSelected } = usePlaceContext();
+  // const { places, placeSelected } = usePlaceContext();
   const { baseCoordinates } = useMapContext();
 
   // Đóng/mở panel địa điểm
@@ -151,7 +151,7 @@ export default function MapTiler() {
     "123",
   ];
   const [labelInput, setLabelInput] = useState(DEFAULT_GRID_LABELS.join(" "));
-
+  const { placeSelected } = usePlaceContext();
   // Tự động chọn máy bay đầu tiên khi có danh sách
   useEffect(() => {
     if (aircrafts.length === 0) {
@@ -350,7 +350,7 @@ export default function MapTiler() {
           <MapView
             gridLabels={gridLabels}
             aircrafts={aircrafts}
-            places={places}
+            // places={places}
             focusTarget={focusTarget}
             onOpenGridContextMenu={handleOpenGridContextMenu}
           />

@@ -159,7 +159,6 @@ export default function LayerToggleMenu({
           <div className="px-3 pb-1 pt-2 text-xs font-semibold text-gray-800">
             Hiển thị
           </div>
-
           {ITEMS.map(({ key, text }) => (
             <label key={key} className={itemClass}>
               <input
@@ -172,14 +171,11 @@ export default function LayerToggleMenu({
               <span>{text}</span>
             </label>
           ))}
-
           <div className="my-1 border-t border-gray-200" />
-
-          {/* Nền bản đồ */}
+          {/* Nền bản đồ
           <div className="px-3 pb-1 pt-2 text-xs font-semibold text-gray-800">
             Nền bản đồ
           </div>
-
           {STYLE_ITEMS.map(([id, text]) => (
             <label key={id} className={itemClass}>
               <input
@@ -192,7 +188,7 @@ export default function LayerToggleMenu({
 
               <span>{text}</span>
             </label>
-          ))}
+          ))} */}
         </div>
       )}
     </div>

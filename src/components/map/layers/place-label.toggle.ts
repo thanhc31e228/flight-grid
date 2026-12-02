@@ -49,10 +49,18 @@ export function togglePlaceLabel(map: MapLibreMap, visible: boolean) {
   });
 }
 /** Ẩn/hiện địa điểm được đánh dấu. */
-export function togglePlaceLayers(map: MapLibreMap, visible: boolean) {
+/** Ẩn/hiện địa điểm được đánh dấu. */
+export function togglePlaceLayers(map: MapLibreMap, visible: boolean): void {
   const visibility = visible ? "visible" : "none";
 
-  Object.values(LAYER).forEach((id) => {
+  const layerIds = [
+    "places-pulse",
+    "places-point",
+    "places-core",
+    "places-name",
+  ];
+
+  layerIds.forEach((id) => {
     if (map.getLayer(id)) {
       map.setLayoutProperty(id, "visibility", visibility);
     }

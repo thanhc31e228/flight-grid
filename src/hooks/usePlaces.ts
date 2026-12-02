@@ -146,7 +146,6 @@ export function usePlaces() {
     },
     [places],
   );
-
   return {
     places,
     placeSelected,

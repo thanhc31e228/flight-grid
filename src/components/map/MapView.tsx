@@ -20,14 +20,12 @@ import { registerWaypointHoverEvents } from "./MapHoverEvents";
 import type { GridCell, AirCraft } from "../MapTiler/types/map.types";
 
 import { useAirCraftContext } from "../../context/MakerContext";
-import type { Place } from "../../features/places/place.types";
 import { useMapContext } from "../../context/MapContext";
 import { usePlaceContext } from "../../context/PlaceContext";
 import { addPlaces, addPlacesLayers, togglePlaceLayers } from "./layers";
 import { setMeasurementTool } from "../MapTiler/utils/measurement.tool";
 import {
   getMapStyleUrl,
-  keepCustomLayers,
   loadMapStyleId,
   MapStyleId,
 } from "../../features/map/baseMaps";
@@ -57,12 +55,14 @@ import { configureMapLabels } from "../settings/mapLabels";
 // ======================================
 
 type MapViewProps = {
-  // Giữ prop này để không làm hỏng component cha hiện tại.
-  // Dữ liệu aircraft chỉ lấy từ Context.
   aircrafts: AirCraft[];
-  // Danh sách địa điểm: nguồn duy nhất là prop này (từ useLocations ở trang cha)
-  places: Place[];
-  focusTarget?: { lat: number; lng: number; nonce: number } | null;
+
+  focusTarget?: {
+    lat: number;
+    lng: number;
+    nonce: number;
+  } | null;
+
   onOpenGridContextMenu: (data: {
     cell: GridCell;
     x: number;
@@ -145,9 +145,7 @@ export default function MapView({
     if (appliedStyleRef.current === mapStyleId) return;
 
     appliedStyleRef.current = mapStyleId;
-    map.setStyle(`${getMapStyleUrl(mapStyleId)}?key=${API_KEY}`, {
-      transformStyle: keepCustomLayers,
-    });
+    map.setStyle(getMapStyleUrl(mapStyleId));
   }, [mapStyleId]);
   useEffect(() => {
     const map = mapRef.current;
@@ -177,13 +175,6 @@ export default function MapView({
 
     toggleAzimuthLayers(map, showAzimuth);
   }, [showAzimuth]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    togglePlaceLayers(map, showPlace);
-  }, [showPlace]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -362,11 +353,23 @@ export default function MapView({
   // Chạy khi map sẵn sàng và mỗi khi danh sách địa điểm đổi (thêm/sửa/xóa)
   // ======================================
 
+  // Cập nhật dữ liệu địa điểm khi danh sách thay đổi
   useEffect(() => {
     const map = mapRef.current;
+
     if (!map || !mapReady) return;
+
     addPlaces(map, places);
   }, [mapReady, places]);
+
+  // Ẩn/hiện layer địa điểm
+  useEffect(() => {
+    const map = mapRef.current;
+
+    if (!map || !mapReady) return;
+
+    togglePlaceLayers(map, showPlace);
+  }, [mapReady, showPlace, places]);
 
   // Bay tới địa điểm được chọn
   useEffect(() => {
@@ -459,32 +462,12 @@ export default function MapView({
     appliedStyleRef.current = initialStyleId;
     const map = new MapLibreMap({
       container,
-      style: `${getMapStyleUrl(initialStyleId)}?key=${API_KEY}`,
+      style: getMapStyleUrl(initialStyleId),
       center: MAP_CONFIG.CENTER_GRID,
       zoom: MAP_CONFIG.INITIAL_ZOOM,
-
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
-
-      locale: {
-        "NavigationControl.ZoomIn": "Phóng to",
-        "NavigationControl.ZoomOut": "Thu nhỏ",
-        "NavigationControl.ResetBearing": "Xoay về hướng Bắc",
-
-        "FullscreenControl.Enter": "Toàn màn hình",
-        "FullscreenControl.Exit": "Thoát toàn màn hình",
-
-        "GeolocateControl.FindMyLocation": "Tìm vị trí của tôi",
-        "GeolocateControl.LocationNotAvailable": "Không xác định được vị trí",
-
-        "AttributionControl.ToggleAttribution": "Thông tin bản đồ",
-
-        "ScaleControl.Meters": "m",
-        "ScaleControl.Kilometers": "km",
-
-        "Popup.Close": "Đóng",
-      },
     });
     mapRef.current = map;
     map.addControl(new NavigationControl(), "bottom-right");
