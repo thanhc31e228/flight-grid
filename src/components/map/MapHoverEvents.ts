@@ -147,15 +147,15 @@ export function registerWaypointHoverEvents(map: MapLibreMap) {
     // PHÁT AUDIO KHI HOVER POINT CUỐI
     // ========================================
 
-    if (isLast && idAircraft) {
-      const hoverKey = [idAircraft, coordinates[0], coordinates[1]].join(":");
+    // if (isLast && idAircraft) {
+    //   const hoverKey = [idAircraft, coordinates[0], coordinates[1]].join(":");
 
-      const audioFiles = getWaypointAudioFiles(idAircraft, mil, distanceMeters);
+    //   const audioFiles = getWaypointAudioFiles(idAircraft, mil, distanceMeters);
 
-      hoverAudio.hover(hoverKey, audioFiles);
-    } else {
-      hoverAudio.reset();
-    }
+    //   hoverAudio.hover(hoverKey, audioFiles);
+    // } else {
+    //   hoverAudio.reset();
+    // }
 
     // ========================================
     // HIỂN THỊ POPUP

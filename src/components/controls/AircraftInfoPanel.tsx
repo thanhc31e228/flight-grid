@@ -104,8 +104,6 @@ export default function AircraftInfoPanel({ aircraft }: Props) {
             value={<AnimatedSpeed key={aircraft.id} speed={aircraft.speed} />}
           />
 
-          <Row label="Số tọa độ" value={String(aircraft.points.length)} />
-
           <Row label="Người tạo" value={aircraft.createdByUsername} />
         </div>
       )}

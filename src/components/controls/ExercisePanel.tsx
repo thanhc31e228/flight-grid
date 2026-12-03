@@ -272,6 +272,9 @@ export default function ExercisePanel({
   };
 
   const openExercise = (id: string) => {
+    // Chuyển chế độ để ẩn toàn bộ máy bay Live
+    if (!isPlayback && !startPlayback()) return;
+
     setActiveId(id);
     setView("detail");
   };
