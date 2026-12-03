@@ -591,9 +591,6 @@ export default function ExercisePanel({
       {/* ======================================
     PLAYBACK TOGGLE BUTTON
 ====================================== */}
-      <button className="rounded bg-blue-600 px-4 py-2 text-white">
-        Phát giọng nói
-      </button>
       <button
         type="button"
         onClick={() => setIsPlaybackPanelOpen((prev) => !prev)}

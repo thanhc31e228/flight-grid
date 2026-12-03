@@ -4,6 +4,7 @@ export type Point = {
   lat: number;
   appearanceTime?: string; // Thời gian xuất hiện (HHmm) ví dụ 1030 là 10h30
   coordinateGridId?: string; // id của tọa độ click, ví dụ 61 215
+  azimuth?: string;
 };
 
 // Thông tin của một ô lưới

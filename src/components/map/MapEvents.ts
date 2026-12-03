@@ -277,14 +277,8 @@ export function registerMapEvents(
 
         return;
       }
-
-      console.debug(
-        `[ADD_POINT] Aircraft: ${selectedAircraftId}`,
-        `Points: ${pointCount}`,
-      );
     } catch (error) {
       if (disposed) return;
-
       console.error("[ADD_POINT ERROR]", error);
     } finally {
       pendingAircrafts.delete(selectedAircraftId);

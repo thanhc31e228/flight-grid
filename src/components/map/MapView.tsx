@@ -155,7 +155,7 @@ export default function MapView({
 
     const handlePointClick = (e: MapLayerMouseEvent) => {
       const aircraftId = e.features?.[0]?.properties?.aircraftId;
-
+      console.log("sdfsdfd");
       if (aircraftId != null) {
         setSelectedAircraftId(String(aircraftId));
       }

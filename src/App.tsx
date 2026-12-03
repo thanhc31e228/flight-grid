@@ -1,4 +1,5 @@
 import { Routes, Route, Navigate, HashRouter } from "react-router-dom";
+import { useEffect } from "react";
 
 import MapTiler from "./components/controls/MapTiler";
 
@@ -9,10 +10,11 @@ import LoginPage from "./components/pages/LoginPage";
 import { OrganizationProvider } from "./context/OrganizationContext";
 import PlaceProvider from "./context/PlaceContext";
 
+import { speechService } from "./services/speech.service";
+
 function ProtectedMap() {
   const { user } = useUser();
 
-  // Chưa đăng nhập hoặc token không hợp lệ
   if (!user) {
     return <Navigate to="/login" replace />;
   }
@@ -31,6 +33,52 @@ function ProtectedMap() {
 }
 
 function App() {
+  useEffect(() => {
+    const unlockAudio = async (event: Event) => {
+      console.log("[AUDIO USER INTERACTION]", event.type);
+
+      try {
+        await speechService.unlock();
+      } catch (error) {
+        console.error("[AUDIO UNLOCK ERROR]", error);
+      }
+    };
+
+    // Capture phase: nhận sự kiện trước các component con
+    window.addEventListener("click", unlockAudio, true);
+    window.addEventListener("pointerdown", unlockAudio, true);
+    window.addEventListener("pointerup", unlockAudio, true);
+    window.addEventListener("keydown", unlockAudio, true);
+
+    // Tải trước audio
+    speechService
+      .preload([
+        ...Array.from({ length: 10 }, (_, i) => String(i)),
+        "top",
+        "phuong-vi",
+        "cu-ly",
+        "do-cao",
+        "lam",
+        "linh",
+        "mot",
+        "muoi-hang-chuc",
+        "muoi",
+        "nghin",
+        "tram",
+      ])
+      .then(() => {
+        console.log("[AUDIO PRELOAD SUCCESS]");
+      })
+      .catch(console.error);
+
+    return () => {
+      window.removeEventListener("click", unlockAudio, true);
+      window.removeEventListener("pointerdown", unlockAudio, true);
+      window.removeEventListener("pointerup", unlockAudio, true);
+      window.removeEventListener("keydown", unlockAudio, true);
+    };
+  }, []);
+
   return (
     <HashRouter>
       <UserProvider>

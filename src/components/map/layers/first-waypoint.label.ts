@@ -150,7 +150,6 @@ export function updateFirstWaypointLabels(
 
         if (!latestAircraft) return;
 
-        // Click label đầu tiên: ghim / bỏ ghim hiệu ứng
         // togglePinned(map, aircraft.id);
         // sự kiện khi click vào cái label của point đầu tiên
         setAircraftSelected(aircraft);
