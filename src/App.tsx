@@ -11,6 +11,8 @@ import { OrganizationProvider } from "./context/OrganizationContext";
 import PlaceProvider from "./context/PlaceContext";
 
 import { speechService } from "./services/speech.service";
+import AppModeProvider from "./components/AppModeContext";
+import ExerciseProvider from "./context/ExerciseContext";
 
 function ProtectedMap() {
   const { user } = useUser();
@@ -22,11 +24,15 @@ function ProtectedMap() {
   return (
     <MapProvider>
       <OrganizationProvider>
-        <MakerProvider>
-          <PlaceProvider>
-            <MapTiler />
-          </PlaceProvider>
-        </MakerProvider>
+        <AppModeProvider>
+          <MakerProvider>
+            <ExerciseProvider>
+              <PlaceProvider>
+                <MapTiler />
+              </PlaceProvider>
+            </ExerciseProvider>
+          </MakerProvider>
+        </AppModeProvider>
       </OrganizationProvider>
     </MapProvider>
   );

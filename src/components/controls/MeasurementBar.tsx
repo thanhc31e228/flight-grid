@@ -23,7 +23,7 @@ export default function MeasurementBar({ onOpenSettings }: Props) {
   const coords = useCursorCoords();
 
   return (
-    <div className="relative z-[1001] flex h-9 w-full shrink-0 items-center border-b border-gray-200 bg-white px-2">
+    <div className="relative flex h-9 w-full items-center bg-white">
       {/* Thông số đo đạc */}
       <div className="min-w-0 flex-1 overflow-x-auto">
         <div className="flex w-max min-w-full items-center justify-center divide-x divide-gray-200 whitespace-nowrap">

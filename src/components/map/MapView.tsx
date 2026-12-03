@@ -20,7 +20,6 @@ import { registerWaypointHoverEvents } from "./MapHoverEvents";
 
 import type { GridCell, AirCraft } from "../MapTiler/types/map.types";
 
-import { useAirCraftContext } from "../../context/MakerContext";
 import { useMapContext } from "../../context/MapContext";
 import { usePlaceContext } from "../../context/PlaceContext";
 import { addPlaces, addPlacesLayers, togglePlaceLayers } from "./layers";
@@ -51,6 +50,7 @@ import { useUser } from "../../context/UserContext";
 import { isCoordinates57 } from "../../utils/funcUtils";
 import { configureMapLabels } from "../settings/mapLabels";
 import { MapFocusTarget } from "../../features/map/map-focus.types";
+import { useActiveAircrafts } from "../../hooks/useActiveAircrafts";
 
 // ======================================
 // TYPES
@@ -116,7 +116,7 @@ export default function MapView({
     setAircraftSelected,
     setSelectedAircraftId,
     aircraftSelected,
-  } = useAirCraftContext();
+  } = useActiveAircrafts();
 
   const {
     commitGridSelected,
@@ -316,6 +316,13 @@ export default function MapView({
   // ======================================
 
   const selectedAircraftIdRef = useRef<string | null>(selectedAircraftId);
+
+  const activeAircraftsRef = useRef(aircraftsRef);
+  const setAircraftSelectedRef = useRef(setAircraftSelected);
+  useEffect(() => {
+    activeAircraftsRef.current = aircraftsRef;
+    setAircraftSelectedRef.current = setAircraftSelected;
+  }, [aircraftsRef, setAircraftSelected]);
 
   const addPointRef = useRef(addPoint);
   const getLastPointRef = useRef(getLastPoint);
@@ -554,7 +561,9 @@ export default function MapView({
       // Đồng bộ dữ liệu mới nhất.
       updateGridLabels(map, gridLabelsRef.current);
 
-      updateWaypoints(map, aircraftsRef.current, setAircraftSelected);
+      updateWaypoints(map, activeAircraftsRef.current.current, (aircraft) =>
+        setAircraftSelectedRef.current(aircraft),
+      );
 
       // Đăng ký hover.
       cleanupHover = registerWaypointHoverEvents(map);
@@ -570,7 +579,7 @@ export default function MapView({
         (grid) => commitGridSelectedRef.current(grid),
         // Lấy máy bay theo ID
         (aircraftId) => {
-          return aircraftsRef.current.find(
+          return activeAircraftsRef.current.current.find(
             (aircraft) => aircraft.id === aircraftId,
           );
         },
@@ -630,7 +639,7 @@ export default function MapView({
         mapRef.current = null;
       }
     };
-  }, [setAircraftSelected, aircraftsRef]);
+  }, []);
   return (
     <div className="relative h-full w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full bg-gray-100" />

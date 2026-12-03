@@ -8,7 +8,9 @@ import { createLevel3Index } from "../../features/grid/grid.index";
 // import "../styles/map.css";
 
 import type { GridCell } from "../MapTiler/types/map.types";
-import { useAirCraftContext } from "../../context/MakerContext";
+import { useActiveAircrafts } from "../../hooks/useActiveAircrafts";
+import { useExerciseContext } from "../../context/ExerciseContext";
+import ModeTabs from "./ModeTabs";
 import MeasurementBar from "./MeasurementBar";
 import { setPick, usePick } from "../MapTiler/utils/pick.store";
 import { SIDE_CONFIG, type AircraftSide } from "./factory/aircraft.factory";
@@ -22,6 +24,7 @@ import SystemOverview from "./SystemOverview";
 import { useMapContext } from "../../context/MapContext";
 import PlaceInfoPanel from "./PlaceInfoPanel";
 import { MapFocusTarget } from "../../features/map/map-focus.types";
+import { AppMode, useAppMode } from "../AppModeContext";
 
 export default function MapTiler() {
   const {
@@ -30,7 +33,9 @@ export default function MapTiler() {
     setSelectedAircraftId,
     undoPoint,
     aircraftSelected,
-  } = useAirCraftContext();
+  } = useActiveAircrafts();
+  const { appMode, setAppMode } = useAppMode();
+  const { isRecording } = useExerciseContext();
   // Máy bay đang được chọn
   // Danh sách tọa độ mặc định
   // Danh sách địa điểm
@@ -349,6 +354,18 @@ export default function MapTiler() {
     setPick(null);
     setPendingSide(null);
   };
+  const handleChangeMode = (nextMode: AppMode) => {
+    if (nextMode === appMode) return;
+    if (isRecording) {
+      window.alert("Hãy lưu bài tập trước khi chuyển chế độ.");
+      return;
+    }
+    closePick();
+    setContextMenu(null);
+    setFocusMode(null);
+    setFocusTarget(null);
+    setAppMode(nextMode);
+  };
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const handleOpenSetting = () => {
@@ -379,7 +396,22 @@ export default function MapTiler() {
   return (
     <div className="map-container flex h-screen w-full flex-col overflow-hidden bg-slate-50">
       {/* ================= THANH TỌA ĐỘ (hàng riêng, không đè lên bản đồ) ================= */}
-      <MeasurementBar onOpenSettings={handleOpenSetting} />
+      <div
+        className="
+  flex shrink-0 items-center
+  border-b border-gray-200 bg-white
+"
+      >
+        {/* Chuyển chế độ */}
+        <div className="shrink-0 px-2">
+          <ModeTabs mode={appMode} onChange={handleChangeMode} />
+        </div>
+
+        {/* Thanh tọa độ */}
+        <div className="min-w-0 flex-1">
+          <MeasurementBar onOpenSettings={handleOpenSetting} />
+        </div>
+      </div>
 
       {/* ================= VÙNG BẢN ĐỒ ================= */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
@@ -436,7 +468,7 @@ export default function MapTiler() {
 
               {/* Toàn bộ nội dung cuộn tại đây */}
               <div className="pointer-events-auto min-h-0 flex-1 overflow-hidden">
-                <MapControlPanel gridIndex={gridIndex} />
+                <MapControlPanel key={appMode} gridIndex={gridIndex} />
               </div>
             </div>
           </aside>
@@ -462,7 +494,7 @@ export default function MapTiler() {
                   {/* Bài tập */}
                   <div
                     id="exercise-toolbar-slot"
-                    className="pointer-events-auto relative"
+                    className={`pointer-events-auto relative ${appMode === "live" ? "hidden" : ""}`}
                   />
                 </div>
               </div>
@@ -612,6 +644,11 @@ export default function MapTiler() {
               </div>
             </div>
 
+            {appMode === "exercise" && !isRecording && (
+              <p className="p-2 text-xs text-orange-700">
+                Hãy bắt đầu chỉnh sửa bài tập để thêm Tốp.
+              </p>
+            )}
             {pendingSide ? (
               /* Bước 2: nhập thông tin máy bay */
               <NewAircraftForm
@@ -624,11 +661,12 @@ export default function MapTiler() {
               <div className="mt-1 flex flex-col gap-1">
                 <button
                   type="button"
+                  disabled={appMode === "exercise" && !isRecording}
                   onClick={() => setPendingSide("friendly")}
                   className="
                   flex w-full items-center gap-2 rounded-lg px-3 py-2.5
                   text-left text-sm font-medium text-slate-700
-                  transition-colors hover:bg-blue-50
+                  transition-colors hover:bg-blue-50 disabled:opacity-40 disabled:cursor-not-allowed
                 "
                 >
                   <span
@@ -640,11 +678,12 @@ export default function MapTiler() {
 
                 <button
                   type="button"
+                  disabled={appMode === "exercise" && !isRecording}
                   onClick={() => setPendingSide("enemy")}
                   className="
                   flex w-full items-center gap-2 rounded-lg px-3 py-2.5
                   text-left text-sm font-medium text-slate-700
-                  transition-colors hover:bg-red-50
+                  transition-colors hover:bg-red-50 disabled:opacity-40 disabled:cursor-not-allowed
                 "
                 >
                   <span

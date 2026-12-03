@@ -43,7 +43,8 @@ import {
   saveExercises,
   type SavedExercise,
 } from "../MapTiler/playback/exercise.storage";
-import { useAirCraftContext } from "../../context/MakerContext";
+import { useExerciseContext } from "../../context/ExerciseContext";
+import { useAppMode } from "../AppModeContext";
 
 // ======================================
 // TYPES
@@ -55,7 +56,7 @@ type ExercisePanelProps = {
   // Map đã load xong và đã khởi tạo layer chưa
   mapReady: boolean;
   // Danh sách máy bay hiện có trên bản đồ (từ MapView)
-  aircraftList: AirCraft[];
+  aircraftList?: AirCraft[]; // Tương thích với MapTiler cũ; không dùng dữ liệu Live.
 };
 
 type PanelView = "list" | "detail";
@@ -171,7 +172,6 @@ const formatPlaybackTime = (milliseconds: number) => {
 export default function ExercisePanel({
   mapRef,
   mapReady,
-  aircraftList,
 }: ExercisePanelProps) {
   // Playback bài tập đang mở
   const playbackRef = useRef<PlaybackController | null>(null);
@@ -185,6 +185,7 @@ export default function ExercisePanel({
     aircrafts: [],
   });
   const {
+    aircrafts: exerciseAircrafts,
     removeAirCraft,
     startRecording: enterRecording,
     stopRecording: exitRecording,
@@ -193,7 +194,9 @@ export default function ExercisePanel({
     startPlayback,
     stopPlayback,
     isPlayback,
-  } = useAirCraftContext();
+    updateStartOffset,
+  } = useExerciseContext();
+  const { isExerciseMode } = useAppMode();
   const [isPlaybackPanelOpen, setIsPlaybackPanelOpen] = useState(false);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -268,11 +271,11 @@ export default function ExercisePanel({
       updatedAt: Date.now(),
       entries: mergeRecordedEntries(ex.entries, captured),
     }));
-  }, [recordingId, aircraftList, getRecordingEntries, updateExercise]);
+  }, [recordingId, exerciseAircrafts, getRecordingEntries, updateExercise]);
   const startRecording = () => {
     if (activeExercise) {
       const initialEntries = resolveStartOffsets(
-        activeExercise.entries,
+        normalizeExerciseEntries(activeExercise.entries),
         PLAYBACK_SEGMENT_DURATION,
       );
 
@@ -335,9 +338,8 @@ export default function ExercisePanel({
 
     if (!exercise || isRecording) return;
 
-    if (!isPlayback && !startPlayback()) return;
-
     playbackRef.current?.stop();
+    stopPlayback();
 
     if (mapRef.current) {
       clearPlaybackAircraft(mapRef.current);
@@ -393,6 +395,9 @@ export default function ExercisePanel({
 
     if (String(activeExercise.entries[0]?.aircraft.id) === aircraftId) {
       return;
+    }
+    if (isRecording && patch.startOffset !== undefined) {
+      updateStartOffset(aircraftId, patch.startOffset);
     }
     const now = Date.now();
     updateExercise(activeExercise.id, (ex) => ({
@@ -515,7 +520,7 @@ export default function ExercisePanel({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !isPlayback) return;
+    if (!map || !mapReady || !isPlayback || !isExerciseMode) return;
     const layer = "aircraft-playback-layer";
     const click = (event: MapLayerMouseEvent) => {
       const id = event.features?.[0]?.properties?.id;
@@ -525,7 +530,7 @@ export default function ExercisePanel({
     return () => {
       map.off("click", layer, click);
     };
-  }, [mapRef, mapReady, isPlayback]);
+  }, [mapRef, mapReady, isPlayback, isExerciseMode]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -537,7 +542,7 @@ export default function ExercisePanel({
     clearPlaybackAircraft(map);
     clearPlaybackTrail(map);
 
-    if (isRecording || playbackEntries.length === 0) {
+    if (!isExerciseMode || isRecording || playbackEntries.length === 0) {
       setPlaybackState({
         status: "idle",
         progress: 0,
@@ -584,7 +589,13 @@ export default function ExercisePanel({
         clearPlaybackTrail(map);
       }
     };
-  }, [mapRef, mapReady, playbackEntries, stopPlayback, isRecording]);
+  }, [mapRef, mapReady, playbackEntries, isRecording, isExerciseMode]);
+
+  useEffect(() => {
+    if (isExerciseMode) return;
+    stopPlayback();
+    setSelectedPlaybackId(null);
+  }, [isExerciseMode, stopPlayback]);
 
   // ======================================
   // RENDER
@@ -845,7 +856,7 @@ export default function ExercisePanel({
 
                 <p className="text-[11px] text-slate-500">
                   {isRecording
-                    ? "Máy bay bạn tạo trên bản đồ sẽ được thêm vào bài tập. Bấm “Dừng ghi” để chốt danh sách."
+                    ? "Máy bay bạn tạo trên bản đồ sẽ được thêm vào bài tập. Bấm “Lưu bài tập” để chốt danh sách."
                     : "Máy bay bạn tạo trên bản đồ sau khi bấm ghi sẽ được thêm vào bài tập."}
                 </p>
               </div>
@@ -865,13 +876,14 @@ export default function ExercisePanel({
                     </p>
                   ) : (
                     <div className="flex flex-col gap-1">
-                      {entries.map((entry: ExerciseEntry) => {
+                      {entries.map((entry: ExerciseEntry, index: number) => {
                         const id = String(entry.aircraft.id);
                         const label = entry.aircraft.name ?? id;
                         return (
                           <AppearRow
                             key={id}
                             entry={entry}
+                            isFirst={index === 0}
                             label={label}
                             resolvedMs={resolvedStarts.get(id) ?? 0}
                             others={entries
@@ -1072,8 +1084,9 @@ export default function ExercisePanel({
   );
   return (
     <>
-      {toolbarSlot && createPortal(content, toolbarSlot)}
-      {isPlayback &&
+      {isExerciseMode && toolbarSlot && createPortal(content, toolbarSlot)}
+      {isExerciseMode &&
+        isPlayback &&
         selectedPlaybackAircraft &&
         selectedProgress &&
         selectedProgress.status !== "waiting" && (
@@ -1107,6 +1120,7 @@ export default function ExercisePanel({
 
 type AppearRowProps = {
   entry: ExerciseEntry;
+  isFirst: boolean;
   label: string;
   resolvedMs: number;
   others: { id: string; label: string }[];
@@ -1117,6 +1131,7 @@ type AppearRowProps = {
 
 function AppearRow({
   entry,
+  isFirst,
   label,
   resolvedMs,
   others,
@@ -1150,6 +1165,7 @@ function AppearRow({
 
       <div className="flex items-center gap-1.5">
         <select
+          disabled={isFirst}
           value={mode}
           onChange={(e) => {
             if (e.target.value === "after" && others.length > 0) {
@@ -1217,6 +1233,7 @@ function AppearRow({
           </>
         ) : (
           <input
+            disabled={isFirst}
             key={entry.startOffset ?? 0}
             type="number"
             min={0}

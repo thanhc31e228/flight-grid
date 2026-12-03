@@ -2,9 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { AirCraft, Point } from "../components/MapTiler/types/map.types";
 
-import distance from "@turf/distance";
-import { point as turfPoint } from "@turf/helpers";
-
 import { getAircraftColor } from "../utils/aircraft-color";
 import { useUser } from "../context/UserContext";
 
@@ -25,8 +22,6 @@ export type CreateAircraftInput = Omit<
   AirCraft,
   "createdBy" | "createdByUsername"
 >;
-export type AircraftMode = "live" | "recording" | "playback";
-type Scope = "live" | "recording";
 
 export function useAircrafts() {
   const { user } = useUser();
@@ -35,13 +30,6 @@ export function useAircrafts() {
   // STATE
   // ======================================
 
-  const modeRef = useRef<AircraftMode>("live");
-  const [mode, setMode] = useState<AircraftMode>("live");
-  const liveRef = useRef<AirCraft[]>([]);
-  const exerciseRef = useRef<AirCraft[]>([]);
-  const offsets = useRef(new Map<string, number>());
-  const started = useRef(0);
-  const previousSelection = useRef<string | null>(null);
   const aircraftsRef = useRef<AirCraft[]>([]);
 
   const [aircrafts, setAircrafts] = useState<AirCraft[]>([]);
@@ -75,112 +63,10 @@ export function useAircrafts() {
   // COMMIT STATE
   // ======================================
 
-  const commitAircrafts = useCallback((updated: AirCraft[], scope: Scope) => {
-    (scope === "live" ? liveRef : exerciseRef).current = updated;
-    if (modeRef.current === scope) {
-      aircraftsRef.current = updated;
-      setAircrafts(updated);
-    }
+  const commitAircrafts = useCallback((updated: AirCraft[]) => {
+    aircraftsRef.current = updated;
+    setAircrafts(updated);
   }, []);
-
-  const enterMode = useCallback(
-    (next: "recording" | "playback") => {
-      const current = modeRef.current;
-
-      if (current === next) return false;
-
-      if (current === "recording") return false;
-
-      // Chỉ lưu lựa chọn cũ khi rời chế độ Live
-      if (current === "live") {
-        previousSelection.current = selectedAircraftId;
-      }
-
-      modeRef.current = next;
-
-      aircraftsRef.current = [];
-      setAircrafts([]);
-      setSelectedAircraftId(null);
-
-      setMode(next);
-
-      return true;
-    },
-    [selectedAircraftId],
-  );
-  const restoreLive = useCallback(() => {
-    modeRef.current = "live";
-    aircraftsRef.current = liveRef.current;
-    setAircrafts(liveRef.current);
-    setSelectedAircraftId(
-      liveRef.current.some((a) => a.id === previousSelection.current)
-        ? previousSelection.current
-        : null,
-    );
-    setMode("live");
-  }, []);
-  const startRecording = useCallback(
-    (
-      initialEntries: {
-        aircraft: AirCraft;
-        startOffset?: number;
-      }[] = [],
-    ) => {
-      if (!enterMode("recording")) return false;
-
-      exerciseRef.current = initialEntries.map(({ aircraft }) => ({
-        ...aircraft,
-        points: aircraft.points.map((p) => ({ ...p })),
-      }));
-
-      offsets.current.clear();
-
-      initialEntries.forEach(({ aircraft, startOffset }, index) => {
-        offsets.current.set(aircraft.id, index === 0 ? 0 : (startOffset ?? 0));
-      });
-
-      started.current = performance.now();
-
-      commitAircrafts(exerciseRef.current, "recording");
-
-      return true;
-    },
-    [enterMode, commitAircrafts],
-  );
-  const getRecordingEntries = useCallback(
-    () =>
-      exerciseRef.current.map((a) => ({
-        aircraft: { ...a, points: a.points.map((p) => ({ ...p })) },
-        startOffset: offsets.current.get(a.id) ?? 0,
-      })),
-    [],
-  );
-  const stopRecording = useCallback(() => {
-    if (modeRef.current !== "recording") return [];
-
-    const entries = getRecordingEntries();
-
-    exerciseRef.current = [];
-    offsets.current.clear();
-
-    modeRef.current = "playback";
-
-    aircraftsRef.current = [];
-    setAircrafts([]);
-    setSelectedAircraftId(null);
-
-    setMode("playback");
-
-    return entries;
-  }, [getRecordingEntries]);
-  const startPlayback = useCallback(() => enterMode("playback"), [enterMode]);
-  const stopPlayback = useCallback(() => {
-    if (modeRef.current === "playback") restoreLive();
-  }, [restoreLive]);
-  const getRecordingElapsed = useCallback(
-    () => Math.round(performance.now() - started.current),
-    [],
-  );
 
   // ======================================
   // GET AIRCRAFT
@@ -221,245 +107,6 @@ export function useAircrafts() {
   // XÓA AIRCRAFT LOCAL
   // ======================================
 
-  const removeAircraftLocal = useCallback(
-    (aircraftId: string, scope: Scope) => {
-      const source = scope === "live" ? liveRef : exerciseRef;
-      const updated = source.current.filter(
-        (aircraft) => aircraft.id !== aircraftId,
-      );
-
-      commitAircrafts(updated, scope);
-
-      if (scope === "recording") offsets.current.delete(aircraftId);
-      if (modeRef.current === scope)
-        setSelectedAircraftId((prev) =>
-          prev === aircraftId ? (updated.at(-1)?.id ?? null) : prev,
-        );
-    },
-    [commitAircrafts],
-  );
-
-  // ======================================
-  // APPLY ACTION
-  // Chỉ cập nhật state, KHÔNG gửi WebSocket
-  // ======================================
-
-  const applyAction = useCallback(
-    (action: AircraftAction, scope: Scope) => {
-      const source = scope === "live" ? liveRef : exerciseRef;
-      const findAircraft = (id: string) =>
-        source.current.find((a) => a.id === id);
-      switch (action.type) {
-        // ================================
-        // ADD AIRCRAFT
-        // ================================
-
-        case "ADD_AIRCRAFT": {
-          const aircraft = action.payload;
-
-          if (findAircraft(aircraft.id)) return;
-
-          const newAircraft: AirCraft = {
-            ...aircraft,
-            color: getAircraftColor(aircraft.id),
-            points: aircraft.points.map((point) => ({
-              ...point,
-            })),
-          };
-
-          if (scope === "recording") {
-            const isFirstAircraft = source.current.length === 0;
-
-            offsets.current.set(
-              aircraft.id,
-              isFirstAircraft
-                ? 0
-                : Math.round(performance.now() - started.current),
-            );
-          }
-          commitAircrafts([...source.current, newAircraft], scope);
-
-          break;
-        }
-
-        // ================================
-        // ADD POINT
-        // ================================
-
-        case "ADD_POINT": {
-          const { aircraftId, point } = action.payload;
-
-          const updated = source.current.map((aircraft) => {
-            if (aircraft.id !== aircraftId) {
-              return aircraft;
-            }
-
-            const previousPoint = aircraft.points.at(-1);
-
-            const newPoints = [...aircraft.points, { ...point }];
-
-            let speed = aircraft.speed ?? 0;
-
-            if (previousPoint) {
-              const distanceMeters = distance(
-                turfPoint([previousPoint.lng, previousPoint.lat]),
-                turfPoint([point.lng, point.lat]),
-                { units: "meters" },
-              );
-
-              speed = distanceMeters / 30;
-            }
-
-            return {
-              ...aircraft,
-              points: newPoints,
-              speed,
-            };
-          });
-
-          commitAircrafts(updated, scope);
-
-          break;
-        }
-
-        // ================================
-        // UPDATE SPEED
-        // ================================
-
-        case "UPDATE_SPEED": {
-          const { aircraftId, speed } = action.payload;
-
-          const updated = source.current.map((aircraft) =>
-            aircraft.id === aircraftId ? { ...aircraft, speed } : aircraft,
-          );
-
-          commitAircrafts(updated, scope);
-
-          break;
-        }
-
-        // ================================
-        // UPDATE AIRCRAFT
-        // ================================
-
-        case "UPDATE_AIRCRAFT": {
-          const { aircraftId, details } = action.payload;
-
-          const updated = source.current.map((aircraft) => {
-            if (aircraft.id !== aircraftId) {
-              return aircraft;
-            }
-
-            const [first, ...rest] = aircraft.points;
-
-            return {
-              ...aircraft,
-              aircraftCode: details.aircraftCode,
-              altitude: details.altitude,
-              appearanceTime: details.appearanceTime,
-
-              points: first
-                ? [
-                    {
-                      ...first,
-                      appearanceTime: details.appearanceTime,
-                    },
-                    ...rest,
-                  ]
-                : aircraft.points,
-            };
-          });
-
-          commitAircrafts(updated, scope);
-
-          break;
-        }
-
-        // ================================
-        // UNDO POINT
-        // ================================
-
-        case "UNDO_POINT": {
-          const { aircraftId } = action.payload;
-
-          const target = findAircraft(aircraftId);
-
-          if (!target) return;
-
-          const remaining = target.points.length - 1;
-
-          // Hết điểm thì xóa luôn Tốp
-          if (remaining <= 0) {
-            removeAircraftLocal(aircraftId, scope);
-            break;
-          }
-
-          const updated = source.current.map((aircraft) =>
-            aircraft.id === aircraftId
-              ? {
-                  ...aircraft,
-                  points: aircraft.points.slice(0, -1),
-                }
-              : aircraft,
-          );
-
-          commitAircrafts(updated, scope);
-
-          break;
-        }
-
-        // ================================
-        // CLEAR POINTS / REMOVE AIRCRAFT
-        // ================================
-
-        case "CLEAR_POINTS":
-        case "DELETE_AIRCRAFT":
-        case "REMOVE_AIRCRAFT": {
-          removeAircraftLocal(action.payload.aircraftId, scope);
-
-          break;
-        }
-
-        case "DELETE_POINT": {
-          const { aircraftId, pointIndex } = action.payload;
-          commitAircrafts(
-            source.current.map((a) =>
-              a.id === aircraftId
-                ? { ...a, points: a.points.filter((_, i) => i !== pointIndex) }
-                : a,
-            ),
-            scope,
-          );
-          break;
-        }
-
-        // ================================
-        // SET ROUTE
-        // ================================
-
-        case "SET_ROUTE": {
-          const { aircraftId, points } = action.payload;
-
-          const updated = source.current.map((aircraft) =>
-            aircraft.id === aircraftId
-              ? {
-                  ...aircraft,
-                  points: points.map((point: Point) => ({
-                    ...point,
-                  })),
-                }
-              : aircraft,
-          );
-
-          commitAircrafts(updated, scope);
-
-          break;
-        }
-      }
-    },
-    [commitAircrafts, removeAircraftLocal],
-  );
-
   // ======================================
   // DISPATCH ACTION
   // Kiểm tra quyền -> gửi WS -> cập nhật local
@@ -467,7 +114,6 @@ export function useAircrafts() {
 
   const dispatchAction = useCallback(
     async (action: AircraftAction): Promise<boolean> => {
-      if (modeRef.current === "playback") return false;
       const currentUser = userRef.current;
 
       // 1. Kiểm tra đăng nhập
@@ -546,10 +192,6 @@ export function useAircrafts() {
         }
       }
 
-      if (modeRef.current === "recording") {
-        applyAction(action, "recording");
-        return true;
-      }
       // Live: REST is authoritative. Never apply delta events locally.
       try {
         switch (action.type) {
@@ -597,60 +239,80 @@ export function useAircrafts() {
         throw error;
       }
     },
-    [applyAction, getAircraftById],
+    [getAircraftById],
   );
 
   // Refresh snapshots instead of applying non-idempotent delta events.
   const refreshRef = useRef<() => Promise<void>>(async () => {});
+
   const userId = user?.userId;
+
   useEffect(() => {
     let active = true;
     let dirty = false;
     let pending: Promise<void> | null = null;
-    commitAircrafts([], "live");
+
+    commitAircrafts([]);
     setSelectedAircraftId(null);
+
     const refresh = (): Promise<void> => {
-      if (!active || userId == null) return Promise.resolve();
+      if (!active || userId == null) {
+        return Promise.resolve();
+      }
+
       dirty = true;
+
       if (pending) return pending;
+
       pending = (async () => {
         while (active && dirty) {
           dirty = false;
+
           const data = await aircraftService.getAllAircrafts();
+
           if (!active) return;
           if (dirty) continue;
-          commitAircrafts(data, "live");
-          if (modeRef.current === "live") {
-            setSelectedAircraftId((prev) =>
-              data.some((a) => a.id === prev) ? prev : null,
-            );
-          }
+
+          commitAircrafts(data);
+
+          setSelectedAircraftId((prev) =>
+            data.some((a) => a.id === prev) ? prev : null,
+          );
         }
       })().finally(() => {
         pending = null;
       });
+
       return pending;
     };
+
     refreshRef.current = refresh;
+
     const sync = () => {
       void refresh().catch((error) => console.error("[AIRCRAFT SYNC]", error));
     };
+
     if (userId != null) {
       aircraftService.connect(sync, sync);
       sync();
     }
+
     return () => {
       active = false;
       refreshRef.current = async () => {};
+
       void aircraftService.disconnect();
     };
   }, [userId, commitAircrafts]);
 
   const execute = useCallback(
     async (action: AircraftAction) => {
-      const scope = modeRef.current;
       const success = await dispatchAction(action);
-      if (success && scope === "live") await refreshRef.current();
+
+      if (success) {
+        await refreshRef.current();
+      }
+
       return success;
     },
     [dispatchAction],
@@ -806,23 +468,14 @@ export function useAircrafts() {
   );
 
   return {
-    mode,
-    isRecording: mode === "recording",
-    isPlayback: mode === "playback",
-    startRecording,
-    stopRecording,
-    getRecordingEntries,
-    getRecordingElapsed,
-    startPlayback,
-    stopPlayback,
     aircrafts,
+    aircraftsRef,
+
     selectedAircraftId,
     aircraftSelected,
 
     setSelectedAircraftId,
     setAircraftSelected,
-
-    aircraftsRef,
 
     getAircraftById,
     getLastPoint,

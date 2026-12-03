@@ -1,14 +1,16 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus, Search, X, Lock, ChevronRight, ArrowLeft } from "lucide-react";
 
 import type { GridFeature } from "../../features/grid/grid.types";
 import { getGridCenter } from "../../features/grid/grid.geometry";
 import { AirCraft, Point } from "../MapTiler/types/map.types";
-import { useAirCraftContext } from "../../context/MakerContext";
+import { useActiveAircrafts } from "../../hooks/useActiveAircrafts";
+import { useExerciseContext } from "../../context/ExerciseContext";
 import { useUser } from "../../context/UserContext";
 import { aircraftService } from "../../services/aircraft/aircraft.service";
 
 import RouteControls from "./RouteControls";
+import { useAppMode } from "../AppModeContext";
 
 type Props = {
   gridIndex: Map<string, GridFeature>;
@@ -51,13 +53,27 @@ export default function GridRouteInput({ gridIndex }: Props) {
     addPoint,
     getLastPoint,
     undoPoint,
-    isRecording,
-    isPlayback,
-  } = useAirCraftContext();
+    canEditAircraft,
+  } = useActiveAircrafts();
+  const { appMode } = useAppMode();
+  const { isRecording, isPlayback } = useExerciseContext();
+  const isLive = appMode === "live";
+  const canInput = !!user && (isLive || (isRecording && !isPlayback));
+
+  useEffect(() => {
+    setValue("");
+    setError("");
+    setNotice("");
+    setHistoryError("");
+    setView("list");
+    setFilter("all");
+    setSearchTop("");
+    setCreatorUsername("");
+  }, [appMode]);
 
   const handleSubmit = async () => {
-    if (isPlayback) {
-      setError("Không thể chỉnh sửa khi đang phát!");
+    if (!isLive && (!isRecording || isPlayback)) {
+      setError("Hãy vào chế độ chỉnh sửa bài tập trước khi nhập tọa độ!");
       return;
     }
 
@@ -103,7 +119,7 @@ export default function GridRouteInput({ gridIndex }: Props) {
         return;
       }
 
-      if (!isRecording && !aircraftService.isConnected()) {
+      if (isLive && !aircraftService.isConnected()) {
         setError("WebSocket chưa kết nối!");
         return;
       }
@@ -154,7 +170,7 @@ export default function GridRouteInput({ gridIndex }: Props) {
       else {
         if (!existingAircraft) return;
 
-        if (existingAircraft.createdBy !== user.userId) {
+        if (!canEditAircraft(idTop)) {
           setError(`Bạn không có quyền thêm tọa độ cho Tốp ${idTop}!`);
           return;
         }
@@ -187,7 +203,9 @@ export default function GridRouteInput({ gridIndex }: Props) {
       setSearchTop("");
       setCreatorUsername("");
 
-      setNotice(`Đã xử lý tọa độ Tốp ${idTop} tại máy này.`);
+      setNotice(
+        `Đã xử lý tọa độ Tốp ${idTop} trong ${isLive ? "Live" : "bài tập"}.`,
+      );
 
       inputRef.current?.focus();
     } catch (err) {
@@ -244,9 +262,15 @@ export default function GridRouteInput({ gridIndex }: Props) {
           htmlFor="coordinates-ids"
           className="text-xs font-semibold text-gray-800"
         >
-          Nhập tọa độ
+          Nhập tọa độ · {isLive ? "Live" : "Bài tập"}
         </label>
+        {!isLive && !canInput && (
+          <p className="mt-1 text-xs text-orange-700">
+            Hãy bấm Chỉnh sửa bài tập hoặc Bắt đầu ghi để nhập tọa độ.
+          </p>
+        )}
         <textarea
+          disabled={!canInput}
           ref={inputRef}
           id="coordinates-ids"
           aria-invalid={!!error}
@@ -288,7 +312,7 @@ export default function GridRouteInput({ gridIndex }: Props) {
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={!value.trim() || !user}
+            disabled={!value.trim() || !canInput}
             className="flex h-7 items-center gap-1 rounded bg-gray-800 px-3 text-xs text-white hover:bg-gray-700 disabled:opacity-40"
           >
             <Plus size={14} /> Thêm
@@ -399,7 +423,7 @@ export default function GridRouteInput({ gridIndex }: Props) {
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-1">
-                {filteredAircrafts.map((aircraft) => {
+                {filteredAircrafts.map((aircraft: AirCraft) => {
                   const isSelected = activeAircraft?.id === aircraft.id;
                   const own = !!user && aircraft.createdBy === user.userId;
                   return (
@@ -430,7 +454,7 @@ export default function GridRouteInput({ gridIndex }: Props) {
                           {own ? " · Của tôi" : ""}
                         </span>
                       </span>
-                      {!own && (
+                      {!canEditAircraft(aircraft.id) && (
                         <Lock size={11} className="shrink-0 text-gray-400" />
                       )}
                       <span className="shrink-0 tabular-nums text-gray-500">
@@ -468,8 +492,10 @@ export default function GridRouteInput({ gridIndex }: Props) {
                     Tốp {activeAircraft.id}
                   </h3>
                   <span className="text-xs text-gray-500">
-                    {user && activeAircraft.createdBy === user.userId
-                      ? "Của tôi"
+                    {canEditAircraft(activeAircraft.id)
+                      ? isLive
+                        ? "Của tôi"
+                        : "Có thể sửa"
                       : "Chỉ xem"}
                   </span>
                 </div>
@@ -499,7 +525,7 @@ export default function GridRouteInput({ gridIndex }: Props) {
                     </div>
                   ))}
                 </dl>
-                <RouteControls key={activeAircraft.id} />
+                <RouteControls key={`${appMode}:${activeAircraft.id}`} />
               </>
             )}
           </div>
@@ -524,10 +550,10 @@ export default function GridRouteInput({ gridIndex }: Props) {
           ) : (
             <ul className="divide-y divide-gray-100">
               {selectedHistory.map((item) => {
-                const isOwner =
-                  !!user && user.userId === activeAircraft.createdBy;
                 const canUndo =
-                  isOwner && item.index === activeAircraft.points.length - 1;
+                  canInput &&
+                  canEditAircraft(activeAircraft.id) &&
+                  item.index === activeAircraft.points.length - 1;
                 return (
                   <li
                     key={`${activeAircraft.id}-${item.index}`}
@@ -545,14 +571,22 @@ export default function GridRouteInput({ gridIndex }: Props) {
                     <button
                       type="button"
                       disabled={!canUndo}
-                      onClick={() => {
+                      onClick={async () => {
                         if (!canUndo) return;
-                        if (!isRecording && !aircraftService.isConnected()) {
+                        if (isLive && !aircraftService.isConnected()) {
                           setHistoryError("WebSocket chưa kết nối!");
                           return;
                         }
                         setHistoryError("");
-                        undoPoint(activeAircraft.id);
+                        try {
+                          await undoPoint(activeAircraft.id);
+                        } catch (err) {
+                          setHistoryError(
+                            err instanceof Error
+                              ? err.message
+                              : "Không thể hoàn tác tọa độ.",
+                          );
+                        }
                       }}
                       aria-label="Hoàn tác tọa độ"
                       title={
