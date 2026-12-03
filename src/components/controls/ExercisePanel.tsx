@@ -270,7 +270,6 @@ export default function ExercisePanel({
     setActiveId(null);
     setView("detail");
   };
-
   const openExercise = (id: string) => {
     // Chuyển chế độ để ẩn toàn bộ máy bay Live
     if (!isPlayback && !startPlayback()) return;
@@ -281,7 +280,18 @@ export default function ExercisePanel({
 
   const openList = () => {
     if (isRecording) return;
-    // activeId = null -> effect playback dọn máy bay/trail đang phát
+
+    playbackRef.current?.stop();
+
+    const map = mapRef.current;
+
+    if (map) {
+      clearPlaybackAircraft(map);
+      clearPlaybackTrail(map);
+    }
+
+    stopPlayback();
+
     setActiveId(null);
     setView("list");
   };
@@ -474,14 +484,11 @@ export default function ExercisePanel({
 
     return () => {
       controller.stop();
-      stopPlayback();
 
       if (playbackRef.current === controller) {
         playbackRef.current = null;
       }
 
-      // Khi MapView unmount, cleanup của cha chạy trước cleanup của con:
-      // map đã bị remove và mapRef.current = null -> bỏ qua để khỏi gọi lên map đã hủy.
       if (mapRef.current === map) {
         clearPlaybackAircraft(map);
         clearPlaybackTrail(map);
@@ -596,7 +603,15 @@ export default function ExercisePanel({
 ====================================== */}
       <button
         type="button"
-        onClick={() => setIsPlaybackPanelOpen((prev) => !prev)}
+        onClick={() => {
+          if (isRecording) return;
+
+          if (isPlaybackPanelOpen) {
+            setIsPlaybackPanelOpen(false);
+          } else {
+            setIsPlaybackPanelOpen(true);
+          }
+        }}
         aria-expanded={isPlaybackPanelOpen}
         className="pointer-events-auto flex h-8 items-center gap-2 rounded-md border border-gray-300 bg-white px-3 hover:bg-gray-50"
       >
@@ -857,7 +872,6 @@ export default function ExercisePanel({
                       disabled={playbackAircraftCount === 0}
                       onClick={() => {
                         playbackRef.current?.stop();
-                        stopPlayback();
 
                         if (mapRef.current) {
                           clearPlaybackAircraft(mapRef.current);

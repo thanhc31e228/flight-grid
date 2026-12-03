@@ -24,8 +24,6 @@ class SpeechService {
     if (context.state === "suspended") {
       await context.resume();
     }
-
-    console.log("[AUDIO UNLOCK]", context.state);
   }
 
   // Tải và cache file âm thanh

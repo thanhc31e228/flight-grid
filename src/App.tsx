@@ -35,8 +35,6 @@ function ProtectedMap() {
 function App() {
   useEffect(() => {
     const unlockAudio = async (event: Event) => {
-      console.log("[AUDIO USER INTERACTION]", event.type);
-
       try {
         await speechService.unlock();
       } catch (error) {
