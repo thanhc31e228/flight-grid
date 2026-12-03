@@ -72,7 +72,22 @@ const STATUS_LABEL: Record<PlaybackState["status"], string> = {
 };
 
 const EMPTY_ENTRIES: ExerciseEntry[] = [];
+function normalizeExerciseEntries(entries: ExerciseEntry[]): ExerciseEntry[] {
+  return entries.map((entry, index) => {
+    if (index === 0) {
+      return {
+        ...entry,
+        startOffset: 0,
+        appearAfter: undefined,
+      };
+    }
 
+    return {
+      ...entry,
+      startOffset: Math.max(0, Number(entry.startOffset) || 0),
+    };
+  });
+}
 // Keep manually edited scheduling when recording updates aircraft geometry.
 function mergeRecordedEntries(
   previous: ExerciseEntry[],
@@ -81,34 +96,51 @@ function mergeRecordedEntries(
   const byId = new Map(
     previous.map((entry) => [String(entry.aircraft.id), entry]),
   );
+
   const ids = new Set(captured.map((entry) => String(entry.aircraft.id)));
+
   const starts = new Map(
-    resolveStartOffsets(previous, PLAYBACK_SEGMENT_DURATION).map((entry) => [
-      String(entry.aircraft.id),
-      entry.startOffset ?? 0,
-    ]),
+    resolveStartOffsets(
+      normalizeExerciseEntries(previous),
+      PLAYBACK_SEGMENT_DURATION,
+    ).map((entry) => [String(entry.aircraft.id), entry.startOffset ?? 0]),
   );
-  return captured.map((entry) => {
+
+  const merged = captured.map((entry) => {
     const old = byId.get(String(entry.aircraft.id));
-    if (!old) return entry;
-    const merged = {
-      ...entry,
-      ...old,
-      aircraft: entry.aircraft,
-      path: entry.path,
-    };
-    if (merged.appearAfter && !ids.has(String(merged.appearAfter.aircraftId))) {
+
+    if (!old) {
       return {
-        ...merged,
-        appearAfter: undefined,
-        startOffset:
-          starts.get(String(entry.aircraft.id)) ?? merged.startOffset,
+        ...entry,
+        startOffset: entry.startOffset ?? 0,
       };
     }
-    return merged;
-  });
-}
 
+    const result: ExerciseEntry = {
+      ...entry,
+
+      // Cập nhật dữ liệu máy bay và đường bay
+      aircraft: entry.aircraft,
+      path: entry.path,
+
+      // Luôn ưu tiên thời gian đã thiết lập trên UI
+      startOffset: old.startOffset ?? 0,
+      appearAfter: old.appearAfter,
+    };
+
+    if (result.appearAfter && !ids.has(String(result.appearAfter.aircraftId))) {
+      return {
+        ...result,
+        appearAfter: undefined,
+        startOffset: starts.get(String(entry.aircraft.id)) ?? 0,
+      };
+    }
+
+    return result;
+  });
+
+  return normalizeExerciseEntries(merged);
+}
 function canReference(
   entries: ExerciseEntry[],
   id: string,
@@ -193,8 +225,10 @@ export default function ExercisePanel({
     [exercises, activeId],
   );
 
-  const entries = activeExercise?.entries ?? EMPTY_ENTRIES;
-
+  const entries = useMemo(
+    () => normalizeExerciseEntries(activeExercise?.entries ?? EMPTY_ENTRIES),
+    [activeExercise?.entries],
+  );
   const updateExercise = useCallback(
     (id: string, fn: (exercise: SavedExercise) => SavedExercise) => {
       setExercises((prev) => {
@@ -236,8 +270,32 @@ export default function ExercisePanel({
     }));
   }, [recordingId, aircraftList, getRecordingEntries, updateExercise]);
   const startRecording = () => {
+    if (activeExercise) {
+      const initialEntries = resolveStartOffsets(
+        activeExercise.entries,
+        PLAYBACK_SEGMENT_DURATION,
+      );
+
+      if (!enterRecording(initialEntries)) return;
+
+      playbackRef.current?.stop();
+
+      if (mapRef.current) {
+        clearPlaybackAircraft(mapRef.current);
+        clearPlaybackTrail(mapRef.current);
+      }
+
+      setRecElapsed(0);
+      setRecordingId(activeExercise.id);
+
+      return;
+    }
+
+    // Tạo bài tập mới
     if (!enterRecording()) return;
+
     const now = Date.now();
+
     const exercise: SavedExercise = {
       id: createExerciseId(),
       name: defaultExerciseName(now),
@@ -245,7 +303,9 @@ export default function ExercisePanel({
       updatedAt: now,
       entries: [],
     };
+
     setExercises((prev) => [exercise, ...prev]);
+
     setActiveId(exercise.id);
     setView("detail");
     setRecElapsed(0);
@@ -271,11 +331,23 @@ export default function ExercisePanel({
     setView("detail");
   };
   const openExercise = (id: string) => {
-    // Chuyển chế độ để ẩn toàn bộ máy bay Live
+    const exercise = exercises.find((ex) => ex.id === id);
+
+    if (!exercise || isRecording) return;
+
     if (!isPlayback && !startPlayback()) return;
 
+    playbackRef.current?.stop();
+
+    if (mapRef.current) {
+      clearPlaybackAircraft(mapRef.current);
+      clearPlaybackTrail(mapRef.current);
+    }
+
+    setSelectedPlaybackId(null);
     setActiveId(id);
     setView("detail");
+    setRecElapsed(0);
   };
 
   const openList = () => {
@@ -318,6 +390,10 @@ export default function ExercisePanel({
     patch: Partial<Omit<ExerciseEntry, "aircraft">>,
   ) => {
     if (!activeExercise) return;
+
+    if (String(activeExercise.entries[0]?.aircraft.id) === aircraftId) {
+      return;
+    }
     const now = Date.now();
     updateExercise(activeExercise.id, (ex) => ({
       ...ex,
@@ -376,18 +452,32 @@ export default function ExercisePanel({
   // Mỗi máy bay có path riêng, startOffset riêng.
   // ======================================
 
-  const playbackEntries = useMemo<ExerciseEntry[]>(
-    () =>
-      entries
-        .filter((entry: ExerciseEntry) => entry.aircraft.points.length > 0)
-        .map((entry: ExerciseEntry) => {
-          const coordinates = entry.aircraft.points.map(
-            (point): [number, number] => [point.lng, point.lat],
-          );
-          return { ...entry, path: smoothLine(coordinates, 1.0, 24) };
-        }),
-    [entries],
-  );
+  const playbackEntries = useMemo<ExerciseEntry[]>(() => {
+    const resolvedEntries = resolveStartOffsets(
+      entries,
+      PLAYBACK_SEGMENT_DURATION,
+    );
+
+    return resolvedEntries
+      .filter((entry) => entry.aircraft.points.length > 0)
+      .map((entry) => {
+        const coordinates = entry.aircraft.points.map(
+          (point): [number, number] => [point.lng, point.lat],
+        );
+
+        return {
+          ...entry,
+
+          // Sử dụng thời gian đã tính toán từ thiết lập
+          startOffset: entry.startOffset ?? 0,
+
+          // Đã resolve nên không cần tính lại quan hệ
+          appearAfter: undefined,
+
+          path: smoothLine(coordinates, 1.0, 24),
+        };
+      });
+  }, [entries]);
 
   const [selectedPlaybackId, setSelectedPlaybackId] = useState<string | null>(
     null,
@@ -604,13 +694,7 @@ export default function ExercisePanel({
       <button
         type="button"
         onClick={() => {
-          if (isRecording) return;
-
-          if (isPlaybackPanelOpen) {
-            setIsPlaybackPanelOpen(false);
-          } else {
-            setIsPlaybackPanelOpen(true);
-          }
+          setIsPlaybackPanelOpen((prev) => !prev);
         }}
         aria-expanded={isPlaybackPanelOpen}
         className="pointer-events-auto flex h-8 items-center gap-2 rounded-md border border-gray-300 bg-white px-3 hover:bg-gray-50"
@@ -727,36 +811,44 @@ export default function ExercisePanel({
               )}
 
               {/* ===== Ghi bài tập: bài tập mới hoặc đang ghi ===== */}
-              {(!activeExercise || isRecording) && (
-                <div className="flex flex-col gap-1.5 rounded border border-slate-200 p-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={isRecording ? stopRecording : startRecording}
-                      className={`rounded px-3 py-1.5 text-xs font-medium text-white ${
-                        isRecording
-                          ? "bg-slate-700 hover:bg-slate-800"
-                          : "bg-red-600 hover:bg-gray-800"
-                      }`}
-                    >
-                      {isRecording ? "■ Dừng ghi" : "● Bắt đầu ghi"}
-                    </button>
 
-                    {isRecording && (
-                      <span className="flex items-center gap-1.5 text-xs font-semibold tabular-nums text-red-600">
-                        <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
-                        REC {formatPlaybackTime(recElapsed)}
-                      </span>
-                    )}
-                  </div>
+              <div className="flex flex-col gap-1.5 rounded border border-slate-200 p-2">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    disabled={playbackState.status === "playing"}
+                    onClick={isRecording ? stopRecording : startRecording}
+                    className={`rounded px-3 py-1.5 text-xs font-medium text-white
+    disabled:cursor-not-allowed disabled:opacity-40 ${
+      isRecording
+        ? "bg-slate-700 hover:bg-slate-800"
+        : activeExercise
+          ? "bg-blue-600 hover:bg-blue-700"
+          : "bg-red-600 hover:bg-red-700"
+    }`}
+                  >
+                    {isRecording
+                      ? "Lưu bài tập"
+                      : activeExercise
+                        ? "Chỉnh sửa bài tập"
+                        : "● Bắt đầu ghi"}
+                  </button>
 
                   <p className="text-[11px] text-slate-500">
                     {isRecording
-                      ? "Máy bay bạn tạo trên bản đồ sẽ được thêm vào bài tập. Bấm “Dừng ghi” để chốt danh sách."
-                      : "Máy bay bạn tạo trên bản đồ sau khi bấm ghi sẽ được thêm vào bài tập."}
+                      ? "Có thể thêm máy bay, chỉnh sửa đường bay và thời gian xuất hiện."
+                      : activeExercise
+                        ? "Bấm chỉnh sửa để thêm hoặc sửa máy bay trong bài tập."
+                        : "Bấm bắt đầu ghi để tạo bài tập mới."}
                   </p>
                 </div>
-              )}
+
+                <p className="text-[11px] text-slate-500">
+                  {isRecording
+                    ? "Máy bay bạn tạo trên bản đồ sẽ được thêm vào bài tập. Bấm “Dừng ghi” để chốt danh sách."
+                    : "Máy bay bạn tạo trên bản đồ sau khi bấm ghi sẽ được thêm vào bài tập."}
+                </p>
+              </div>
 
               {/* ===== Danh sách máy bay trong bài tập ===== */}
               {activeExercise && (
@@ -797,7 +889,7 @@ export default function ExercisePanel({
                                 label: e.aircraft.name ?? String(e.aircraft.id),
                               }))}
                             onChange={(patch) => updateEntry(id, patch)}
-                            disabled={isPlayback}
+                            disabled={playbackState.status === "playing"}
                             onRemove={() => removeAircraft(id, label)}
                           />
                         );

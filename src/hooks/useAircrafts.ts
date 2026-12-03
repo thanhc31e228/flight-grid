@@ -85,13 +85,25 @@ export function useAircrafts() {
 
   const enterMode = useCallback(
     (next: "recording" | "playback") => {
-      if (modeRef.current !== "live") return false;
-      previousSelection.current = selectedAircraftId;
+      const current = modeRef.current;
+
+      if (current === next) return false;
+
+      if (current === "recording") return false;
+
+      // Chỉ lưu lựa chọn cũ khi rời chế độ Live
+      if (current === "live") {
+        previousSelection.current = selectedAircraftId;
+      }
+
       modeRef.current = next;
+
       aircraftsRef.current = [];
       setAircrafts([]);
       setSelectedAircraftId(null);
+
       setMode(next);
+
       return true;
     },
     [selectedAircraftId],
@@ -107,13 +119,34 @@ export function useAircrafts() {
     );
     setMode("live");
   }, []);
-  const startRecording = useCallback(() => {
-    if (!enterMode("recording")) return false;
-    exerciseRef.current = [];
-    offsets.current.clear();
-    started.current = performance.now();
-    return true;
-  }, [enterMode]);
+  const startRecording = useCallback(
+    (
+      initialEntries: {
+        aircraft: AirCraft;
+        startOffset?: number;
+      }[] = [],
+    ) => {
+      if (!enterMode("recording")) return false;
+
+      exerciseRef.current = initialEntries.map(({ aircraft }) => ({
+        ...aircraft,
+        points: aircraft.points.map((p) => ({ ...p })),
+      }));
+
+      offsets.current.clear();
+
+      initialEntries.forEach(({ aircraft, startOffset }, index) => {
+        offsets.current.set(aircraft.id, index === 0 ? 0 : (startOffset ?? 0));
+      });
+
+      started.current = performance.now();
+
+      commitAircrafts(exerciseRef.current, "recording");
+
+      return true;
+    },
+    [enterMode, commitAircrafts],
+  );
   const getRecordingEntries = useCallback(
     () =>
       exerciseRef.current.map((a) => ({
@@ -124,12 +157,22 @@ export function useAircrafts() {
   );
   const stopRecording = useCallback(() => {
     if (modeRef.current !== "recording") return [];
+
     const entries = getRecordingEntries();
+
     exerciseRef.current = [];
     offsets.current.clear();
-    restoreLive();
+
+    modeRef.current = "playback";
+
+    aircraftsRef.current = [];
+    setAircrafts([]);
+    setSelectedAircraftId(null);
+
+    setMode("playback");
+
     return entries;
-  }, [getRecordingEntries, restoreLive]);
+  }, [getRecordingEntries]);
   const startPlayback = useCallback(() => enterMode("playback"), [enterMode]);
   const stopPlayback = useCallback(() => {
     if (modeRef.current === "playback") restoreLive();
@@ -224,11 +267,16 @@ export function useAircrafts() {
             })),
           };
 
-          if (scope === "recording")
+          if (scope === "recording") {
+            const isFirstAircraft = source.current.length === 0;
+
             offsets.current.set(
               aircraft.id,
-              Math.round(performance.now() - started.current),
+              isFirstAircraft
+                ? 0
+                : Math.round(performance.now() - started.current),
             );
+          }
           commitAircrafts([...source.current, newAircraft], scope);
 
           break;
