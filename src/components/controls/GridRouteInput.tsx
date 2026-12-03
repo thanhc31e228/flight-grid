@@ -54,13 +54,16 @@ export default function GridRouteInput({ gridIndex }: Props) {
     isRecording,
     isPlayback,
   } = useAirCraftContext();
-  const handleSubmit = () => {
+
+  const handleSubmit = async () => {
     if (isPlayback) {
-      setError("Khong the chinh sua khi dang phat!");
+      setError("Không thể chỉnh sửa khi đang phát!");
       return;
     }
+
     setError("");
     setNotice("");
+
     try {
       if (!user) {
         setError("Vui lòng đăng nhập!");
@@ -89,12 +92,10 @@ export default function GridRouteInput({ gridIndex }: Props) {
         return;
       }
 
-      // Lấy Tốp hiện tại
       const existingAircraft = aircrafts.find(
         (aircraft) => aircraft.id === idTop,
       );
 
-      // Chưa có Tốp thì phải nhập đầy đủ thông tin
       if (lastLine.length !== 17 && !existingAircraft) {
         setError(
           `Tốp ${idTop} chưa xuất hiện, hãy nhập đầy đủ thông tin lần đầu!`,
@@ -102,7 +103,6 @@ export default function GridRouteInput({ gridIndex }: Props) {
         return;
       }
 
-      // Kiểm tra kết nối WebSocket
       if (!isRecording && !aircraftService.isConnected()) {
         setError("WebSocket chưa kết nối!");
         return;
@@ -135,13 +135,12 @@ export default function GridRouteInput({ gridIndex }: Props) {
           aircraftCode,
           altitude,
           appearanceTime,
-
           createdBy: user.userId,
           createdByUsername: user.username,
         };
 
-        // Thêm máy bay vào context
-        const result = addAircraft(aircraft);
+        // Đợi tạo Aircraft và đồng bộ dữ liệu thành công
+        const result = await addAircraft(aircraft);
 
         if (!result) {
           setError("Không thể tạo Tốp!");
@@ -155,35 +154,41 @@ export default function GridRouteInput({ gridIndex }: Props) {
       else {
         if (!existingAircraft) return;
 
-        // Kiểm tra quyền sở hữu
         if (existingAircraft.createdBy !== user.userId) {
           setError(`Bạn không có quyền thêm tọa độ cho Tốp ${idTop}!`);
           return;
         }
 
         if (lastLine.length === 10) {
-          // Có thời gian
           point.appearanceTime = lastLine.slice(-2);
         } else {
-          // Không có thời gian -> lấy thời gian điểm trước
           point.appearanceTime = getLastPoint(idTop)?.appearanceTime;
         }
 
-        // Cập nhật point local
-        addPoint(idTop, point);
+        // Đợi thêm Point thành công
+        const pointCount = await addPoint(idTop, point);
+
+        if (pointCount === 0) {
+          setError("Không thể thêm tọa độ!");
+          return;
+        }
       }
 
-      // Tự động chọn Tốp vừa nhập
+      // ======================================
+      // CHỌN TỐP SAU KHI THÀNH CÔNG
+      // ======================================
+
       setSelectedAircraftId(idTop);
       setView("detail");
       setHistoryError("");
 
-      // Xóa input khi thành công
       setValue("");
       setFilter("all");
       setSearchTop("");
       setCreatorUsername("");
+
       setNotice(`Đã xử lý tọa độ Tốp ${idTop} tại máy này.`);
+
       inputRef.current?.focus();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể xử lý tọa độ.");

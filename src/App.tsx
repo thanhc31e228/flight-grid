@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, HashRouter } from "react-router-dom";
 
 import MapTiler from "./components/controls/MapTiler";
 
@@ -32,7 +32,7 @@ function ProtectedMap() {
 
 function App() {
   return (
-    <BrowserRouter>
+    <HashRouter>
       <UserProvider>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
@@ -42,7 +42,7 @@ function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </UserProvider>
-    </BrowserRouter>
+    </HashRouter>
   );
 }
 

@@ -1,5 +1,5 @@
 const MAP_SERVER_URL = (
-  process.env.REACT_APP_MAP_SERVER_URL || "http://localhost:8081"
+  process.env.REACT_APP_BASE_URL_MAP_SERVER || "http://localhost:8081"
 ).replace(/\/+$/, "");
 
 const MAP_STYLE_STORAGE_KEY = "map_style_id";

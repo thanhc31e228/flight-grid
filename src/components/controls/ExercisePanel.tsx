@@ -44,6 +44,7 @@ import {
   type SavedExercise,
 } from "../MapTiler/playback/exercise.storage";
 import { useAirCraftContext } from "../../context/MakerContext";
+import { speak } from "../../utils/testSpeech";
 
 // ======================================
 // TYPES
@@ -591,6 +592,12 @@ export default function ExercisePanel({
       {/* ======================================
     PLAYBACK TOGGLE BUTTON
 ====================================== */}
+      <button
+        onClick={() => speak("Máy bay 401 vừa xuất hiện")}
+        className="rounded bg-blue-600 px-4 py-2 text-white"
+      >
+        Phát giọng nói
+      </button>
       <button
         type="button"
         onClick={() => setIsPlaybackPanelOpen((prev) => !prev)}
