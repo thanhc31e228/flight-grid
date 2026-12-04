@@ -333,7 +333,7 @@ function CoordinateEditor({
 
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-gray-900">
-              {readOnly ? "Tọa độ phụ" : "Tọa độ chính"}
+              {readOnly ? "Tọa độ luyện tập" : "Tọa độ chiến đấu"}
             </h3>
 
             <p className="mt-0.5 text-xs text-gray-500">
@@ -670,7 +670,7 @@ export default function CoordinateSettings() {
             onClick={() => setSelectedMode("primary")}
             className={`${btnBase} ${!isSecondary ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-100"}`}
           >
-            Tọa độ chính
+            Tọa độ chiến đấu
           </button>
           <button
             type="button"
@@ -679,14 +679,14 @@ export default function CoordinateSettings() {
             onClick={() => setSelectedMode("secondary")}
             className={`${btnBase} ${isSecondary ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-100"}`}
           >
-            Tọa độ phụ
+            Tọa độ luyện tập
           </button>
         </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-2">
           <span className="text-xs text-gray-600" role="status">
             Đang áp dụng:{" "}
             <strong>
-              {gridMode === "primary" ? "Tọa độ chính" : "Tọa độ phụ"}
+              {gridMode === "primary" ? "Tọa độ chiến đấu" : "Tọa độ luyện tập"}
             </strong>
           </span>
           <button
