@@ -99,11 +99,16 @@ type AnnounceInput = {
 
 // "61 125" -> [["6","1"], ["1","2","5"]]
 // Mỗi nhóm cách nhau bằng khoảng lặng
-const readGroups = (value?: string | number): string[][] =>
-  String(value ?? "")
-    .split(/\s+/)
-    .map(readDigits)
-    .filter((group) => group.length > 0);
+// Tách 2 chữ số đầu và các chữ số còn lại
+// "61125"  -> [["6", "1"], ["1", "2", "5"]]
+// "61 125" -> [["6", "1"], ["1", "2", "5"]]
+const readGroups = (value?: string | number): string[][] => {
+  const digits = readDigits(value);
+
+  return [digits.slice(0, 2), digits.slice(2)].filter(
+    (group) => group.length > 0,
+  );
+};
 
 export function buildPointAnnouncement({
   name,
@@ -124,32 +129,51 @@ export function buildPointAnnouncement({
     out.push(...digits);
   };
 
-  // Máy bay xuất hiện lần đầu: đọc đầy đủ
+  // Xuất hiện lần đầu
   const isAppear = pointIndex === 0;
 
-  // Point thứ 1, 3, 5... (index 0, 2, 4...) mới đọc thời gian
+  // Point thứ 1, 3, 5, 7...
   const hasTime = pointIndex % 2 === 0;
 
-  // Số tốp
   const code = readDigits(name);
 
   if (isAppear) {
-    out.push("xuat-hien-top", ...code);
+    out.push("xuat-hien-top");
+    append(code);
   } else {
     out.push(...code);
   }
 
-  // Tọa độ grid id (mọi point đều đọc)
-  for (const group of readGroups(coordinateGridId)) append(group);
+  // Tách các nhóm giá trị
+  for (const group of readGroups(coordinateGridId)) {
+    append(group);
+  }
 
-  // Chỉ đọc khi vừa xuất hiện
+  // Chỉ đọc thông tin đầy đủ khi xuất hiện
   if (isAppear) {
     append(readDigits(aircraftCode));
     append(readDigits(altitude));
   }
 
-  // Thời gian kể từ lúc chạy bài tập
-  if (hasTime) append(readDigits(elapsedMinutes));
+  // Đọc thời gian ở point lẻ
+  if (hasTime) {
+    append(readDigits(elapsedMinutes));
+  }
 
+  // Khi xuất hiện lần đầu: đọc toàn bộ 2 lần
+  if (isAppear) {
+    return [
+      ...out,
+
+      // Khoảng nghỉ giữa hai lần đọc
+      "silence",
+      "silence",
+      "silence",
+
+      ...out,
+    ];
+  }
+
+  // Các point còn lại chỉ đọc 1 lần
   return out;
 }
