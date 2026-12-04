@@ -31,7 +31,10 @@ const formatPointLine = (aircraft: AirCraft, point: Point, index: number) => {
 
   return parts.filter(Boolean).join(" ");
 };
-
+// Kiểm tra thời gian theo định dạng HHmm
+const isValidAppearanceTime = (value: string): boolean => {
+  return /^([01]\d|2[0-3])[0-5]\d$/.test(value);
+};
 export default function GridRouteInput({ gridIndex }: Props) {
   const [value, setValue] = useState("");
   const [view, setView] = useState<"list" | "detail">("list");
@@ -86,20 +89,30 @@ export default function GridRouteInput({ gridIndex }: Props) {
         return;
       }
 
-      const lastLine = value.trim().split(/\r?\n/).pop()?.trim();
+      // Lấy dòng cuối và loại bỏ khoảng trắng
+      const lastLine = value.trim().split(/\r?\n/).pop()?.replace(/\s+/g, "");
 
       if (!lastLine || lastLine.length <= 3) {
         setError("Vui lòng nhập đầy đủ tọa độ.");
         return;
       }
 
-      if (![8, 10, 17].includes(lastLine.length)) {
+      // Chỉ chấp nhận chữ số
+      if (!/^\d+$/.test(lastLine)) {
+        setError("Tọa độ chỉ được chứa chữ số!");
+        return;
+      }
+
+      // 8: Tốp + tọa độ
+      // 12: Tốp + tọa độ + HHmm
+      // 19: Tốp mới đầy đủ thông tin
+      if (![8, 12, 19].includes(lastLine.length)) {
         setError(`Giá trị ${lastLine} không phù hợp!`);
         return;
       }
 
       const idTop = lastLine.slice(0, 3);
-      const idGrid = lastLine.slice(3, 8).trim();
+      const idGrid = lastLine.slice(3, 8);
 
       const cell = gridIndex.get(idGrid);
 
@@ -112,7 +125,26 @@ export default function GridRouteInput({ gridIndex }: Props) {
         (aircraft) => aircraft.id === idTop,
       );
 
-      if (lastLine.length !== 17 && !existingAircraft) {
+      const isNewAircraft = lastLine.length === 19;
+
+      const hasAppearanceTime = lastLine.length === 12 || isNewAircraft;
+
+      // Lấy 4 ký tự cuối theo HHmm
+      const appearanceTime = hasAppearanceTime ? lastLine.slice(-4) : undefined;
+
+      // Kiểm tra thời gian hợp lệ
+      if (
+        appearanceTime !== undefined &&
+        !isValidAppearanceTime(appearanceTime)
+      ) {
+        setError(
+          `Thời gian ${appearanceTime} không hợp lệ! ` +
+            "Vui lòng nhập theo định dạng HHmm, ví dụ 1920.",
+        );
+        return;
+      }
+
+      if (!isNewAircraft && !existingAircraft) {
         setError(
           `Tốp ${idTop} chưa xuất hiện, hãy nhập đầy đủ thông tin lần đầu!`,
         );
@@ -132,15 +164,16 @@ export default function GridRouteInput({ gridIndex }: Props) {
       // TẠO TỐP MỚI
       // ======================================
 
-      if (lastLine.length === 17) {
+      if (isNewAircraft) {
         if (existingAircraft) {
           setError("ID đã tồn tại!");
           return;
         }
 
-        const aircraftCode = lastLine.slice(-9, -5);
-        const altitude = lastLine.slice(-5, -2);
-        const appearanceTime = lastLine.slice(-2);
+        // 401 | 61125 | 0122 | 005 | 1920
+
+        const aircraftCode = lastLine.slice(8, 12);
+        const altitude = lastLine.slice(12, 15);
 
         point.appearanceTime = appearanceTime;
 
@@ -155,7 +188,6 @@ export default function GridRouteInput({ gridIndex }: Props) {
           createdByUsername: user.username,
         };
 
-        // Đợi tạo Aircraft và đồng bộ dữ liệu thành công
         const result = await addAircraft(aircraft);
 
         if (!result) {
@@ -175,13 +207,11 @@ export default function GridRouteInput({ gridIndex }: Props) {
           return;
         }
 
-        if (lastLine.length === 10) {
-          point.appearanceTime = lastLine.slice(-2);
-        } else {
-          point.appearanceTime = getLastPoint(idTop)?.appearanceTime;
-        }
+        // Có nhập thời gian thì sử dụng thời gian mới
+        // Không nhập thì giữ thời gian của point trước
+        point.appearanceTime =
+          appearanceTime ?? getLastPoint(idTop)?.appearanceTime;
 
-        // Đợi thêm Point thành công
         const pointCount = await addPoint(idTop, point);
 
         if (pointCount === 0) {
@@ -292,7 +322,7 @@ export default function GridRouteInput({ gridIndex }: Props) {
               handleSubmit();
             }
           }}
-          placeholder="Ví dụ: 401 80 441 0122 005 04"
+          placeholder="Ví dụ: 4016112501220051920"
           rows={2}
           className="mt-1.5 block w-full resize-none rounded border border-gray-300 px-2 py-2 font-mono text-xs outline-none focus:border-gray-600"
         />
