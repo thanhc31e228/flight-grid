@@ -1,14 +1,4 @@
-import { getBaseCoordinates } from "../../utils/map.storage";
-import {
-  bearingToMil,
-  formatMil,
-  getBearing,
-  getDistanceMeters,
-} from "../../components/MapTiler/utils/measurement";
-
 // Đọc từng chữ số: 401 -> ["4","0","1"]
-const readDigits = (value: string | number, pad = 0): string[] =>
-  String(value).padStart(pad, "0").split("");
 
 // Đọc số 0..999 theo cách đọc tiếng Việt
 // full = true khi đứng sau "nghìn" (có "không trăm", "linh")
@@ -87,39 +77,79 @@ export function readNumber(value: number): string[] {
   return out;
 }
 
-type AnnounceInput = {
-  name?: string; // tên tốp, lấy các chữ số trong tên
-  lat: number;
-  lng: number;
-  altitude?: number; // không còn đọc, giữ lại để không vỡ chỗ gọi
+// Đọc từng chữ số, giữ nguyên các số 0 ở đầu
+// "0122"   -> ["0", "1", "2", "2"]
+// "61 125" -> ["6", "1", "1", "2", "5"]
+// Đọc từng chữ số, giữ nguyên số 0 ở đầu
+const readDigits = (value?: string | number): string[] => {
+  if (value == null) return [];
+
+  return String(value).replace(/\D/g, "").split("");
 };
+type AnnounceInput = {
+  name?: string;
+  coordinateGridId?: string; // ví dụ "61 125"
+  aircraftCode?: string;
+  altitude?: string;
+  // Thứ tự point, bắt đầu từ 0
+  pointIndex: number;
+  // Số phút kể từ lúc chạy bài tập, ví dụ "01"
+  elapsedMinutes?: string;
+};
+
+// "61 125" -> [["6","1"], ["1","2","5"]]
+// Mỗi nhóm cách nhau bằng khoảng lặng
+const readGroups = (value?: string | number): string[][] =>
+  String(value ?? "")
+    .split(/\s+/)
+    .map(readDigits)
+    .filter((group) => group.length > 0);
 
 export function buildPointAnnouncement({
   name,
-  lat,
-  lng,
+  coordinateGridId,
+  aircraftCode,
+  altitude,
+  pointIndex,
+  elapsedMinutes,
 }: AnnounceInput): string[] {
-  // Toạ độ lỗi thì không đọc, tránh đọc "NaN"
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return [];
+  const out: string[] = [];
 
-  // Cùng tọa độ gốc và cùng hàm tính với popup hover
-  const base = getBaseCoordinates();
-  const coordinates: [number, number] = [lng, lat];
+  const append = (digits: string[]) => {
+    if (digits.length === 0) return;
 
-  const names: string[] = [];
+    // Ngắt quãng giữa các nhóm
+    if (out.length > 0) out.push("silence");
 
-  // Tốp 4 0 1
-  const code = name?.match(/\d+/)?.[0];
-  if (code) names.push("top", ...readDigits(code));
+    out.push(...digits);
+  };
 
-  // Phương vị: popup hiển thị "32-78" -> đọc "3 2 7 8"
-  const mil = formatMil(bearingToMil(getBearing(base, coordinates)));
-  const milDigits = mil.replace(/\D/g, "").padStart(4, "0");
-  names.push("phuong-vi", ...readDigits(milDigits));
+  // Máy bay xuất hiện lần đầu: đọc đầy đủ
+  const isAppear = pointIndex === 0;
 
-  // Cự ly: làm tròn mét giống popup (11638 m)
-  const meters = Math.round(getDistanceMeters(base, coordinates));
-  names.push("cu-ly", ...readNumber(meters));
+  // Point thứ 1, 3, 5... (index 0, 2, 4...) mới đọc thời gian
+  const hasTime = pointIndex % 2 === 0;
 
-  return names;
+  // Số tốp
+  const code = readDigits(name);
+
+  if (isAppear) {
+    out.push("xuat-hien-top", ...code);
+  } else {
+    out.push(...code);
+  }
+
+  // Tọa độ grid id (mọi point đều đọc)
+  for (const group of readGroups(coordinateGridId)) append(group);
+
+  // Chỉ đọc khi vừa xuất hiện
+  if (isAppear) {
+    append(readDigits(aircraftCode));
+    append(readDigits(altitude));
+  }
+
+  // Thời gian kể từ lúc chạy bài tập
+  if (hasTime) append(readDigits(elapsedMinutes));
+
+  return out;
 }

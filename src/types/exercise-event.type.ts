@@ -13,5 +13,6 @@ export type ExerciseEvent = {
   aircraftId?: string;
   aircraft?: Omit<AirCraft, "points">;
   point?: Point;
+  elapsedMs?: number; // ms kể từ lúc chạy bài tập
   pointIndex?: number;
 };

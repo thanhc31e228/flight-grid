@@ -15,7 +15,7 @@ import { type Map as MapLibreMap, type MapLayerMouseEvent } from "maplibre-gl";
 
 import { smoothLine } from "../MapTiler/utils/smooth-line";
 
-import type { AirCraft } from "../MapTiler/types/map.types";
+import type { AirCraft, Point } from "../MapTiler/types/map.types";
 
 import type {
   AircraftFrame,
@@ -80,19 +80,10 @@ const STATUS_LABEL: Record<PlaybackState["status"], string> = {
 // Các file âm thanh cần tải trước
 const SPEECH_FILES = [
   "top",
-  "phuong-vi",
-  "cu-ly",
-  "do-cao",
-  "nghin",
-  "tram",
-  "muoi",
-  "muoi-hang-chuc",
-  "linh",
-  "lam",
-  "mot",
+  "xuat-hien-top",
+  "silence",
   ..."0123456789".split(""),
 ];
-
 const EMPTY_ENTRIES: ExerciseEntry[] = [];
 function normalizeExerciseEntries(entries: ExerciseEntry[]): ExerciseEntry[] {
   return entries.map((entry, index) => {
@@ -110,7 +101,16 @@ function normalizeExerciseEntries(entries: ExerciseEntry[]): ExerciseEntry[] {
     };
   });
 }
+// Thời điểm (ms) máy bay tới point i, tính từ lúc chạy bài tập
+function getPointElapsedMs(pointIndex: number, startOffset = 0): number {
+  return startOffset + pointIndex * PLAYBACK_SEGMENT_DURATION;
+}
 
+// ms -> số phút dạng "00", "01", "02"...
+function formatElapsedMinutes(elapsedMs: number): string {
+  const minutes = Math.floor(Math.max(0, elapsedMs) / 60_000);
+  return String(minutes).padStart(2, "0");
+}
 // Keep manually edited scheduling when recording updates aircraft geometry.
 function mergeRecordedEntries(
   previous: ExerciseEntry[],
@@ -188,24 +188,32 @@ const formatPlaybackTime = (milliseconds: number) => {
 };
 
 // Đọc 1 điểm mới, dùng chung cho máy phát và máy nhận
+// Đọc 1 điểm mới, dùng chung cho máy phát và máy nhận
+// Đọc 1 điểm mới, dùng chung cho máy phát và máy nhận
 function announcePoint(
-  aircraft: { name?: string; altitude?: unknown },
-  point: { lat: number; lng: number },
+  aircraft: Pick<AirCraft, "id" | "name" | "aircraftCode" | "altitude">,
+  point: Point,
+  pointIndex: number,
+  elapsedMs: number,
 ) {
+  const audioFiles = buildPointAnnouncement({
+    name: aircraft.name || aircraft.id,
+    coordinateGridId: point.coordinateGridId,
+    aircraftCode: aircraft.aircraftCode,
+    altitude: aircraft.altitude,
+    pointIndex,
+    elapsedMinutes: formatElapsedMinutes(elapsedMs),
+  });
+
+  if (audioFiles.length === 0) return;
+
   void speechService
-    .enqueue(
-      buildPointAnnouncement({
-        name: aircraft.name,
-        lat: point.lat,
-        lng: point.lng,
-      }),
-      {
-        speed: 1.2,
-        gap: 0,
-        pause: 0.3,
-        maxBacklog: 15,
-      },
-    )
+    .enqueue(audioFiles, {
+      speed: 0.9,
+      gap: 0,
+      pause: 1,
+      maxBacklog: 15,
+    })
     .catch(console.error);
 }
 
@@ -381,21 +389,37 @@ export default function ExercisePanel({
       }
 
       if (event.type !== "POINT") return;
-      const { aircraft, aircraftId, point, pointIndex } = event;
-      if (!aircraft || !aircraftId || !point || pointIndex == null) return;
-      if (pointIndex <= (received.current.get(aircraftId) ?? -1)) return;
+
+      const { aircraft, aircraftId, point, pointIndex, elapsedMs } = event;
+
+      if (!aircraft || !aircraftId || !point || pointIndex == null) {
+        return;
+      }
+
+      if (pointIndex <= (received.current.get(aircraftId) ?? -1)) {
+        return;
+      }
+
       received.current.set(aircraftId, pointIndex);
 
-      // Đọc điểm mới (đặt ngoài setState để không bị đọc 2 lần trong StrictMode)
-      announcePoint(aircraft, point);
+      // Đọc theo loại point (xuất hiện / lẻ / chẵn)
+      announcePoint(
+        { ...aircraft, id: aircraftId },
+        point,
+        pointIndex,
+        elapsedMs ?? 0,
+      );
 
+      // Vẫn vẽ tất cả các point trên bản đồ
       setRemoteAircrafts((prev) => {
         const old = prev.find((a) => a.id === aircraftId);
+
         const next: AirCraft = {
           ...aircraft,
           id: aircraftId,
           points: [...(old?.points ?? []), point],
         };
+
         return old
           ? prev.map((a) => (a.id === aircraftId ? next : a))
           : [...prev, next];
@@ -775,47 +799,71 @@ export default function ExercisePanel({
       onStateChange: (state) => {
         setPlaybackState(state);
 
-        // Chỉ xử lý khi máy này đang là máy phát
-        if (!hostRef.current || !session.current || !activeId) return;
-        if (state.status !== "playing" && state.status !== "completed") return;
+        // Chỉ xử lý khi máy này là máy phát
+        if (!hostRef.current || !session.current || !activeId) {
+          return;
+        }
 
-        // WebSocket chưa kết nối thì vẫn đọc local, chỉ bỏ qua phần gửi
+        if (state.status !== "playing" && state.status !== "completed") {
+          return;
+        }
+
         const canPublish = exerciseService.isConnected();
 
         for (const entry of playbackEntries) {
           const { points, ...aircraft } = entry.aircraft;
-          const elapsed = state.elapsedTime - (entry.startOffset ?? 0);
-          if (elapsed < 0) continue;
+
+          const startOffset = entry.startOffset ?? 0;
+
+          const elapsed = state.elapsedTime - startOffset;
+
+          if (elapsed < 0 || points.length === 0) {
+            continue;
+          }
+
+          // Point mới nhất máy bay đã tới
           const reached = Math.min(
             points.length - 1,
             Math.floor(elapsed / PLAYBACK_SEGMENT_DURATION),
           );
 
-          // Máy phát tự đọc điểm mới nhất vừa tới của máy bay này
-          if (reached > (spoken.current.get(aircraft.id) ?? -1)) {
-            spoken.current.set(aircraft.id, reached);
-            announcePoint(aircraft, points[reached]);
+          // ======================================
+          // PHÁT ÂM THANH TẠI MÁY PHÁT
+          // ======================================
+
+          // PHÁT ÂM THANH TẠI MÁY PHÁT
+          const lastSpoken = spoken.current.get(aircraft.id) ?? -1;
+
+          for (let i = lastSpoken + 1; i <= reached; i++) {
+            announcePoint(
+              aircraft,
+              points[i],
+              i,
+              getPointElapsedMs(i, startOffset),
+            );
+
+            spoken.current.set(aircraft.id, i);
           }
 
+          // GỬI POINT QUA WEBSOCKET
           if (!canPublish) continue;
 
-          for (
-            let i = (sent.current.get(aircraft.id) ?? -1) + 1;
-            i <= reached;
-            i++
-          ) {
-            if (
-              !exerciseService.publish({
-                type: "POINT",
-                sessionId: session.current,
-                exerciseId: activeId,
-                aircraftId: aircraft.id,
-                aircraft,
-                point: points[i],
-                pointIndex: i,
-              })
-            )
-              break;
+          const lastSent = sent.current.get(aircraft.id) ?? -1;
+
+          for (let i = lastSent + 1; i <= reached; i++) {
+            const published = exerciseService.publish({
+              type: "POINT",
+              sessionId: session.current,
+              exerciseId: activeId,
+              aircraftId: aircraft.id,
+              aircraft,
+              point: points[i], // giữ nguyên point gốc, không ghi đè appearanceTime
+              pointIndex: i,
+              elapsedMs: getPointElapsedMs(i, startOffset),
+            });
+
+            if (!published) break;
+
             sent.current.set(aircraft.id, i);
           }
         }
