@@ -11,7 +11,8 @@ class SpeechService {
 
   // Thời điểm (theo đồng hồ AudioContext) mà hàng đợi đọc xong
   private nextStartTime = 0;
-
+  // Đảm bảo các yêu cầu đọc được xử lý đúng thứ tự FIFO
+  private enqueueTail: Promise<void> = Promise.resolve();
   private getContext(): AudioContext {
     if (!this.audioContext) {
       this.audioContext = new AudioContext();
@@ -104,10 +105,16 @@ class SpeechService {
   }
 
   // Dừng toàn bộ âm thanh đang phát và xóa hàng đợi
+  // Dừng toàn bộ âm thanh và xóa hàng đợi
   stop(): void {
-    // Hủy mọi yêu cầu đang tải dở (play / enqueue)
+    // Vô hiệu hóa các yêu cầu thuộc phiên cũ
     this.playbackId++;
 
+    // Reset hàng đợi
+    this.enqueueTail = Promise.resolve();
+
+    // Dừng toàn bộ âm thanh đang phát
+    // hoặc đã được lên lịch phát
     this.sources.forEach((source) => {
       try {
         source.stop();
@@ -122,7 +129,6 @@ class SpeechService {
 
     this.nextStartTime = 0;
   }
-
   // Xếp lịch phát các buffer nối tiếp nhau, trả về thời điểm kết thúc
   private schedule(
     buffers: AudioBuffer[],
@@ -186,39 +192,69 @@ class SpeechService {
   }
 
   // Phát nối đuôi, KHÔNG cắt câu đang đọc
-  async enqueue(
+  // Phát nối đuôi theo FIFO
+  // Không cắt câu, không bỏ qua point
+  enqueue(
     names: string[],
-    { gap = 0, speed = 1, pause = 0.6, maxBacklog = 15 } = {},
+    { gap = 0, speed = 1, pause = 0.6 } = {},
   ): Promise<void> {
-    if (names.length === 0) return;
+    if (names.length === 0) {
+      return Promise.resolve();
+    }
 
     if (!Number.isFinite(speed) || speed <= 0) {
-      throw new Error("Tốc độ phát không hợp lệ");
+      return Promise.reject(new Error("Tốc độ phát không hợp lệ"));
     }
 
-    // Ghi nhớ đời phát hiện tại, stop() sẽ tăng số này
+    // Ghi nhớ phiên phát hiện tại
     const playbackId = this.playbackId;
 
-    const context = this.getContext();
+    // Sao chép danh sách audio
+    const audioNames = [...names];
 
-    const buffers = await Promise.all(
-      names.map((name) => this.loadBuffer(name)),
-    );
+    // Yêu cầu sau phải chờ yêu cầu trước xếp lịch xong
+    const task = this.enqueueTail.then(async () => {
+      // Đã Stop hoặc Replay
+      if (playbackId !== this.playbackId) return;
 
-    // stop() đã được gọi trong lúc đang tải file
-    if (playbackId !== this.playbackId) return;
+      const context = this.getContext();
 
-    if (context.state !== "running") {
-      console.warn("[AUDIO] AudioContext chưa được mở khóa");
-      return;
-    }
+      // Tải toàn bộ audio của câu hiện tại
+      const buffers = await Promise.all(
+        audioNames.map((name) => this.loadBuffer(name)),
+      );
 
-    // Hàng đợi quá dài thì bỏ, tránh đọc thông tin đã cũ
-    if (this.nextStartTime - context.currentTime > maxBacklog) return;
+      // Kiểm tra lại sau khi tải audio
+      if (playbackId !== this.playbackId) return;
 
-    const start = Math.max(context.currentTime + 0.05, this.nextStartTime);
+      if (context.state !== "running") {
+        throw new Error("AudioContext chưa được mở khóa");
+      }
 
-    this.nextStartTime = this.schedule(buffers, start, gap, speed) + pause;
+      // Bắt đầu sau khi câu trước đọc xong
+      const startTime = Math.max(
+        context.currentTime + 0.05,
+        this.nextStartTime,
+      );
+
+      // Xếp lịch đọc toàn bộ câu
+      const endTime = this.schedule(buffers, startTime, gap, speed);
+
+      // Cập nhật thời điểm đọc câu tiếp theo
+      this.nextStartTime = endTime + pause;
+
+      console.debug("[SPEECH QUEUE]", {
+        names: audioNames.join(" "),
+        startAfter: (startTime - context.currentTime).toFixed(2),
+        duration: (endTime - startTime).toFixed(2),
+        backlog: (this.nextStartTime - context.currentTime).toFixed(2),
+      });
+    });
+
+    // Nếu một câu lỗi thì các câu phía sau vẫn được xử lý
+    this.enqueueTail = task.catch(() => {});
+
+    return task;
   }
 
   // Kiểm tra trạng thái âm thanh

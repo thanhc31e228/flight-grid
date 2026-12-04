@@ -207,14 +207,26 @@ function announcePoint(
 
   if (audioFiles.length === 0) return;
 
+  console.debug("[ANNOUNCE POINT]", {
+    aircraftId: aircraft.id,
+    pointIndex,
+    elapsedMs,
+    audioFiles,
+  });
+
   void speechService
     .enqueue(audioFiles, {
-      speed: 0.9,
+      speed: 1,
       gap: 0,
       pause: 1,
-      maxBacklog: 15,
     })
-    .catch(console.error);
+    .catch((error) => {
+      console.error("[ANNOUNCE POINT ERROR]", {
+        aircraftId: aircraft.id,
+        pointIndex,
+        error,
+      });
+    });
 }
 
 // ======================================
