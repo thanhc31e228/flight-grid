@@ -25,6 +25,7 @@ import { useMapContext } from "../../context/MapContext";
 import PlaceInfoPanel from "./PlaceInfoPanel";
 import { MapFocusTarget } from "../../features/map/map-focus.types";
 import { AppMode, useAppMode } from "../AppModeContext";
+import { useGridContext } from "../../context/GridContext";
 
 export default function MapTiler() {
   const {
@@ -34,6 +35,12 @@ export default function MapTiler() {
     undoPoint,
     aircraftSelected,
   } = useActiveAircrafts();
+  const {
+    config,
+    gridLabels,
+    isLoading: isGridLoading,
+    error: gridError,
+  } = useGridContext();
   const { appMode, setAppMode } = useAppMode();
   const { isRecording } = useExerciseContext();
   // Máy bay đang được chọn
@@ -185,11 +192,6 @@ export default function MapTiler() {
       setSelectedAircraftId(aircrafts[0].id);
     }
   }, [aircrafts, selectedAircraftId, setSelectedAircraftId]);
-
-  // Danh sách labels
-  const gridLabels = useMemo(() => {
-    return labelInput.trim().split(/\s+/).filter(Boolean);
-  }, [labelInput]);
 
   // Tạo grid index
   const gridIndex = useMemo(() => {
@@ -714,9 +716,6 @@ export default function MapTiler() {
         <div className="absolute inset-0 z-[2000]">
           <SettingsPage
             onFocusLocation={handleFocusPlace}
-            labelInput={labelInput}
-            onLabelInputChange={setLabelInput}
-            onSaveLabels={handleSaveLabels}
             onBack={handleBackFromSettings}
           />
         </div>

@@ -1,35 +1,26 @@
 import { useState } from "react";
-import { SettingsMenu } from "../../types/settings";
+
+import type { SettingsMenu } from "../../types/settings";
+import type { Place } from "../../features/places/place.types";
+
 import CoordinateSettings from "./CoordinateSettings";
 import PlaceSettings from "./PlaceSettings";
 import CenterSettings from "./CenterSettings";
 import SettingsHeader from "./SettingsHeader";
 import SettingsSidebar from "./SettingsSidebar";
-import { Place } from "../../features/places/place.types";
 
 import { useUser } from "../../context/UserContext";
 
 type Props = {
-  labelInput: string;
-  onLabelInputChange: (value: string) => void;
-  onSaveLabels: (labels: string[]) => Promise<void>;
   onFocusLocation: (loc: Place) => void;
   onBack: () => void;
 };
 
-export default function SettingsPage({
-  labelInput,
-  onLabelInputChange,
-  onSaveLabels,
-  onFocusLocation,
-  onBack,
-}: Props) {
+export default function SettingsPage({ onFocusLocation, onBack }: Props) {
   const [activeMenu, setActiveMenu] = useState<SettingsMenu>("coordinates");
 
-  // Lấy thông tin người dùng từ Context
   const { user, clearUser } = useUser();
 
-  // Xử lý đăng xuất
   const handleLogout = () => {
     const confirmed = window.confirm("Bạn có chắc chắn muốn đăng xuất không?");
 
@@ -37,16 +28,16 @@ export default function SettingsPage({
 
     clearUser();
   };
+
+  const handleFocusLocation = (loc: Place) => {
+    onBack();
+    onFocusLocation(loc);
+  };
+
   const renderContent = () => {
     switch (activeMenu) {
       case "coordinates":
-        return (
-          <CoordinateSettings
-            labelInput={labelInput}
-            onLabelInputChange={onLabelInputChange}
-            onSaveLabels={onSaveLabels}
-          />
-        );
+        return <CoordinateSettings />;
 
       case "places":
         return <PlaceSettings onFocus={handleFocusLocation} />;
@@ -58,10 +49,7 @@ export default function SettingsPage({
         return null;
     }
   };
-  const handleFocusLocation = (loc: Place) => {
-    onBack();
-    onFocusLocation(loc);
-  };
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-gray-50">
       <SettingsHeader onBack={onBack} />
@@ -83,7 +71,6 @@ export default function SettingsPage({
               </p>
             </div>
 
-            {/* Nút đăng xuất */}
             <button
               type="button"
               onClick={handleLogout}
@@ -94,7 +81,7 @@ export default function SettingsPage({
           </div>
         </div>
 
-        {/* Nội dung cài đặt */}
+        {/* Nội dung */}
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
           <div className="mx-auto max-w-5xl">{renderContent()}</div>
         </main>

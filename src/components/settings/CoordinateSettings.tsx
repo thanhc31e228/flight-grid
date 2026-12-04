@@ -1,17 +1,28 @@
-import { Fragment, useState, useMemo, useEffect } from "react";
+import { Fragment, useState, useEffect, useRef } from "react";
+
 import { createPortal } from "react-dom";
 import { Grid2X2 } from "lucide-react";
 
+import type { GridLabelConfig } from "../../features/grid/grid-label.types";
+
+import { validateGridLabels } from "../../features/grid/grid-label.utils";
+import { useGridContext } from "../../context/GridContext";
+
 type Props = {
-  labelInput: string;
-  onLabelInputChange: (value: string) => void;
-  onSaveLabels: (labels: string[]) => Promise<void>;
+  config: GridLabelConfig;
+
+  onSaveLabels: (config: GridLabelConfig) => Promise<void>;
 };
 
 type Toast = {
   type: "success" | "error";
   message: string;
 };
+
+// ==================== CONFIG ====================
+
+const SIZE = 10;
+const TOAST_DURATION = 3500;
 
 // Ô nhập label hàng / cột
 const inputClass = `
@@ -30,161 +41,241 @@ const btnBase = `
   focus-visible:ring-offset-2
   disabled:cursor-not-allowed disabled:opacity-50
 `;
-const btnSecondary = `${btnBase} border border-gray-300 bg-white text-gray-700 hover:bg-gray-50`;
-const btnPrimary = `${btnBase} bg-gray-900 text-white hover:bg-gray-800`;
 
-const SIZE = 10;
-const TOAST_DURATION = 3500;
+const btnSecondary = `
+  ${btnBase}
+  border border-gray-300 bg-white text-gray-700
+  hover:bg-gray-50
+`;
 
-// Tách 100 label thành label hàng / cột
-const parseLabels = (labels: string[]) => {
-  if (labels.length === SIZE * SIZE) {
-    return {
-      rows: Array.from(
-        { length: SIZE },
-        (_, i) => labels[i * SIZE]?.slice(0, -1) ?? "",
-      ),
-      cols: Array.from({ length: SIZE }, (_, i) => labels[i]?.slice(-1) ?? ""),
-    };
-  }
+const btnPrimary = `
+  ${btnBase}
+  bg-gray-900 text-white hover:bg-gray-800
+`;
 
-  return {
-    rows: Array<string>(SIZE).fill(""),
-    cols: Array<string>(SIZE).fill(""),
-  };
-};
+// ==================== COMPONENT ====================
 
-export default function CoordinateSettings({
-  labelInput,
-  onLabelInputChange,
-  onSaveLabels,
-}: Props) {
+function CoordinateEditor({ config, onSaveLabels }: Props) {
   const [saving, setSaving] = useState(false);
+
   const [error, setError] = useState("");
 
-  // Popup xác nhận + thông báo kết quả
-  const [pendingLabels, setPendingLabels] = useState<string[] | null>(null);
+  // Chống gửi request nhiều lần
+  const savingRef = useRef(false);
+
+  // Cấu hình đang chờ xác nhận lưu
+  const [pendingLabels, setPendingLabels] = useState<GridLabelConfig | null>(
+    null,
+  );
+
   const [confirmAnimated, setConfirmAnimated] = useState(false);
+
   const [toast, setToast] = useState<Toast | null>(null);
 
-  const [rowLabels, setRowLabels] = useState<string[]>(() =>
-    Array<string>(SIZE).fill(""),
-  );
-  const [colLabels, setColLabels] = useState<string[]>(() =>
-    Array<string>(SIZE).fill(""),
-  );
+  // ==================== LABEL STATE ====================
 
-  const gridLabels = useMemo(
-    () => labelInput.trim().split(/\s+/).filter(Boolean),
-    [labelInput],
-  );
+  const [rowLabels, setRowLabels] = useState<string[]>(() => [
+    ...config.rowLabels,
+  ]);
 
-  // Đồng bộ editor mỗi khi labelInput thay đổi (lúc mount + sau khi lưu)
+  const [colLabels, setColLabels] = useState<string[]>(() => [
+    ...config.colLabels,
+  ]);
+
+  // ==================== SYNC CONFIG ====================
+
+  // Khi dữ liệu từ server thay đổi,
+  // cập nhật lại label hàng và cột
   useEffect(() => {
-    const { rows, cols } = parseLabels(gridLabels);
-    setRowLabels(rows);
-    setColLabels(cols);
-    setError("");
-  }, [gridLabels]);
+    setRowLabels([...config.rowLabels]);
 
-  // Animation popup xác nhận
+    setColLabels([...config.colLabels]);
+
+    setError("");
+  }, [config]);
+
+  // ==================== CONFIRM ANIMATION ====================
+
   useEffect(() => {
     if (!pendingLabels) {
       setConfirmAnimated(false);
+
       return;
     }
 
-    const frame = requestAnimationFrame(() => setConfirmAnimated(true));
+    const frame = requestAnimationFrame(() => {
+      setConfirmAnimated(true);
+    });
 
     return () => cancelAnimationFrame(frame);
   }, [pendingLabels]);
 
-  // Đóng popup bằng phím Esc
+  // ==================== ESC TO CLOSE ====================
+
   useEffect(() => {
     if (!pendingLabels) return;
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) setPendingLabels(null);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !savingRef.current) {
+        setPendingLabels(null);
+      }
     };
 
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [pendingLabels, saving]);
 
-  // Tự ẩn thông báo
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [pendingLabels]);
+
+  // ==================== AUTO HIDE TOAST ====================
+
   useEffect(() => {
     if (!toast) return;
 
-    const timer = setTimeout(() => setToast(null), TOAST_DURATION);
+    const timer = setTimeout(() => {
+      setToast(null);
+    }, TOAST_DURATION);
+
     return () => clearTimeout(timer);
   }, [toast]);
 
+  // ==================== CHANGE ROW LABEL ====================
+
   const handleRowChange = (index: number, value: string) => {
-    setRowLabels((prev) => prev.map((item, i) => (i === index ? value : item)));
+    if (savingRef.current) return;
+
+    // Mỗi label chỉ chứa một chữ số
+    const label = value.replace(/\D/g, "").slice(0, 1);
+
+    setRowLabels((previous) =>
+      previous.map((item, i) => (i === index ? label : item)),
+    );
+
+    setError("");
   };
+
+  // ==================== CHANGE COLUMN LABEL ====================
 
   const handleColChange = (index: number, value: string) => {
-    setColLabels((prev) => prev.map((item, i) => (i === index ? value : item)));
+    if (savingRef.current) return;
+
+    const label = value.replace(/\D/g, "").slice(0, 1);
+
+    setColLabels((previous) =>
+      previous.map((item, i) => (i === index ? label : item)),
+    );
+
+    setError("");
   };
 
-  // Khôi phục về tọa độ đang lưu
+  // ==================== RESET ====================
+
+  // Khôi phục về cấu hình đã lưu trong database
   const handleReset = () => {
-    const { rows, cols } = parseLabels(gridLabels);
-    setRowLabels(rows);
-    setColLabels(cols);
+    if (savingRef.current) return;
+
+    setRowLabels([...config.rowLabels]);
+
+    setColLabels([...config.colLabels]);
+
     setError("");
   };
 
-  // Bấm "Lưu tọa độ": kiểm tra dữ liệu rồi mở popup xác nhận
+  // ==================== REQUEST SAVE ====================
+
+  // Kiểm tra dữ liệu trước khi mở popup xác nhận
   const handleRequestSave = () => {
-    const rows = rowLabels.map((label) => label.trim());
-    const cols = colLabels.map((label) => label.trim());
+    if (savingRef.current) return;
 
-    if (rows.some((label) => !label) || cols.some((label) => !label)) {
-      setError("Vui lòng nhập đầy đủ 10 label hàng và 10 label cột.");
-      return;
-    }
+    const data: GridLabelConfig = {
+      rowLabels: rowLabels.map((label) => label.trim()),
 
-    const labels = rows.flatMap((row) => cols.map((col) => `${row}${col}`));
+      colLabels: colLabels.map((label) => label.trim()),
+    };
 
-    if (new Set(labels).size !== SIZE * SIZE) {
-      setError("Các tọa độ bị trùng nhau. Vui lòng kiểm tra lại label.");
+    // Kiểm tra đủ 10 hàng và 10 cột,
+    // đúng định dạng và không trùng label
+    const validation = validateGridLabels(data);
+
+    if (validation) {
+      setError(validation);
+
       return;
     }
 
     setError("");
-    setPendingLabels(labels);
+
+    // Lưu bản sao cấu hình đang chờ xác nhận
+    setPendingLabels(data);
   };
 
-  // Xác nhận trong popup: gọi lưu và báo kết quả
+  // ==================== CONFIRM SAVE ====================
+
   const handleConfirmSave = async () => {
-    if (!pendingLabels) return;
+    if (!pendingLabels || savingRef.current) {
+      return;
+    }
+
+    savingRef.current = true;
+
+    setSaving(true);
+
+    setError("");
+
+    setToast(null);
 
     try {
-      setSaving(true);
-
+      // Chỉ gửi 10 label hàng và 10 label cột
+      // lên backend, không gửi 100 tọa độ
       await onSaveLabels(pendingLabels);
-      onLabelInputChange(pendingLabels.join(" "));
+
+      // Hook useGridLabels sẽ cập nhật config
+      // sau khi backend lưu thành công
 
       setPendingLabels(null);
-      setToast({ type: "success", message: "Đã lưu tọa độ thành công." });
+
+      setToast({
+        type: "success",
+        message: "Đã lưu tọa độ thành công.",
+      });
     } catch (err) {
       setPendingLabels(null);
+
       setToast({
         type: "error",
+
         message:
           err instanceof Error && err.message
             ? `Lưu tọa độ thất bại: ${err.message}`
             : "Lưu tọa độ thất bại. Vui lòng thử lại.",
       });
     } finally {
+      savingRef.current = false;
+
       setSaving(false);
     }
   };
 
+  // ==================== CANCEL CONFIRM ====================
+
+  const handleCancelConfirm = () => {
+    if (savingRef.current) return;
+
+    setPendingLabels(null);
+  };
+
+  // ==================== COMPUTED STATE ====================
+
   const filledCount =
     rowLabels.filter((label) => label.trim()).length +
     colLabels.filter((label) => label.trim()).length;
+
+  const isDirty =
+    rowLabels.some((label, index) => label !== config.rowLabels[index]) ||
+    colLabels.some((label, index) => label !== config.colLabels[index]);
+
+  // ==================== RENDER INPUT ====================
 
   const renderLabelInput = (
     value: string,
@@ -193,28 +284,43 @@ export default function CoordinateSettings({
     onChange: (value: string) => void,
   ) => (
     <input
+      type="text"
+      inputMode="numeric"
+      autoComplete="off"
       value={value}
-      maxLength={10}
-      disabled={saving}
-      onChange={(e) => onChange(e.target.value)}
+      maxLength={1}
+      disabled={saving || pendingLabels !== null}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+      onFocus={(event) => {
+        // Tự bôi đen label khi click
+        // để nhập số mới mà không cần xóa số cũ
+        event.currentTarget.select();
+      }}
       placeholder={placeholder}
       aria-label={ariaLabel}
       className={inputClass}
     />
   );
 
+  // ==================== RENDER ====================
+
   return (
     <>
       <section className="w-full max-w-[560px] overflow-hidden rounded-md border border-gray-200 bg-white">
-        {/* Header */}
+        {/* ==================== HEADER ==================== */}
+
         <header className="flex items-start gap-2 border-b border-gray-200 px-3 py-2">
           <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-700">
             <Grid2X2 size={14} />
           </span>
+
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-gray-900">
               Tọa độ bản đồ
             </h3>
+
             <p className="mt-0.5 text-xs text-gray-500">
               Đặt tên cho 10 hàng và 10 cột. Tọa độ của mỗi ô là label hàng ghép
               với label cột.
@@ -222,17 +328,21 @@ export default function CoordinateSettings({
           </div>
         </header>
 
-        {/* Editor */}
+        {/* ==================== EDITOR ==================== */}
+
         <div className="p-3">
-          {/* Cuộn ngang trên màn hình nhỏ để ô không bị bóp nhỏ */}
+          {/* Cuộn ngang khi màn hình nhỏ */}
+
           <div className="-mx-1 overflow-x-auto px-1 pb-1">
             <div className="grid min-w-[510px] grid-cols-[3.25rem_repeat(10,minmax(0,1fr))] gap-1">
               {/* Góc trên trái */}
+
               <div className="flex h-7 items-center justify-center text-[10px] text-gray-400">
                 Hàng / Cột
               </div>
 
-              {/* Label cột */}
+              {/* ==================== COLUMN LABELS ==================== */}
+
               {colLabels.map((label, index) => (
                 <div key={`col-${index}`} className="min-w-0">
                   {renderLabelInput(
@@ -244,9 +354,12 @@ export default function CoordinateSettings({
                 </div>
               ))}
 
-              {/* Label hàng + các ô tọa độ */}
+              {/* ==================== ROW LABELS + CELLS ==================== */}
+
               {rowLabels.map((rowLabel, rowIndex) => (
                 <Fragment key={`row-${rowIndex}`}>
+                  {/* Label hàng */}
+
                   {renderLabelInput(
                     rowLabel,
                     `${rowIndex + 1}`,
@@ -254,27 +367,47 @@ export default function CoordinateSettings({
                     (value) => handleRowChange(rowIndex, value),
                   )}
 
+                  {/* Sinh 10 tọa độ của hàng hiện tại */}
+
                   {colLabels.map((colLabel, colIndex) => {
-                    const coordinate = `${rowLabel.trim()}${colLabel.trim()}`;
+                    const row = rowLabel.trim();
+
+                    const col = colLabel.trim();
+
+                    // Chỉ hiển thị tọa độ khi đủ
+                    // cả label hàng và label cột
+                    const coordinate = row && col ? `${row}${col}` : "";
 
                     return (
                       <div
                         key={`${rowIndex}-${colIndex}`}
                         title={coordinate}
                         className={`
-                          relative flex h-7 min-w-0 items-center justify-center
-                          rounded bg-gray-50 px-0.5 text-[11px]
-                          tabular-nums
-                          ${coordinate ? "text-gray-700" : "text-gray-300"}
-                        `}
+                              relative flex h-7 min-w-0
+                              items-center justify-center
+                              rounded bg-gray-50 px-0.5
+                              text-[11px] tabular-nums
+                              ${coordinate ? "text-gray-700" : "text-gray-300"}
+                            `}
                       >
-                        <span className="truncate">{coordinate || "—"}</span>
+                        <span>{coordinate || "—"}</span>
 
-                        {/* Giao diem hang 5, 6 va cot 4, 5 */}
+                        {/* Giữ nguyên dấu đỏ tại giao điểm
+                                hàng 5, 6 và cột 4, 5 */}
+
                         {rowIndex === 4 && colIndex === 3 && (
                           <span
                             aria-hidden="true"
-                            className="pointer-events-none absolute -bottom-0.5 -right-0.5 z-10 h-4 w-4 translate-x-1/2 translate-y-1/2 rounded-full border-2 border-red-600"
+                            className="
+                                    pointer-events-none
+                                    absolute -bottom-0.5
+                                    -right-0.5 z-10
+                                    h-4 w-4
+                                    translate-x-1/2
+                                    translate-y-1/2
+                                    rounded-full
+                                    border-2 border-red-600
+                                  "
                           />
                         )}
                       </div>
@@ -285,62 +418,82 @@ export default function CoordinateSettings({
             </div>
           </div>
 
-          {/* Lỗi */}
+          {/* ==================== ERROR ==================== */}
+
           {error && (
             <div
               role="alert"
-              className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+              className="
+                mt-3 rounded-md border border-red-200
+                bg-red-50 px-3 py-2
+                text-xs text-red-700
+              "
             >
               {error}
             </div>
           )}
         </div>
 
-        {/* Footer */}
+        {/* ==================== FOOTER ==================== */}
+
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 bg-gray-50 px-3 py-2">
-          <span className="text-xs tabular-nums text-gray-500">
-            {filledCount}/20 label đã nhập
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs tabular-nums text-gray-500">
+              {filledCount}/{SIZE * 2} label đã nhập
+            </span>
+
+            {isDirty && (
+              <span className="text-[10px] text-orange-600">Chưa lưu</span>
+            )}
+          </div>
 
           <div className="flex gap-2 sm:justify-end">
+            {/* Khôi phục */}
+
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || !isDirty || pendingLabels !== null}
               onClick={handleReset}
               className={`${btnSecondary} flex-1 sm:flex-none`}
             >
               Khôi phục
             </button>
 
+            {/* Lưu tọa độ */}
+
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || !isDirty || pendingLabels !== null}
               onClick={handleRequestSave}
               className={`${btnPrimary} flex-1 sm:flex-none`}
             >
-              Lưu tọa độ
+              {saving ? "Đang lưu..." : "Lưu tọa độ"}
             </button>
           </div>
         </footer>
       </section>
 
-      {/* Popup xác nhận */}
+      {/* ==================== CONFIRM POPUP ==================== */}
+
       {pendingLabels &&
         createPortal(
           <div
             className={`
-              fixed inset-0 z-[99999] flex items-center justify-center
-              bg-black/40 p-4 transition-opacity duration-200
+              fixed inset-0 z-[99999]
+              flex items-center justify-center
+              bg-black/40 p-4
+              transition-opacity duration-200
               ${confirmAnimated ? "opacity-100" : "opacity-0"}
             `}
-            onClick={() => !saving && setPendingLabels(null)}
+            onClick={handleCancelConfirm}
           >
             <div
               role="dialog"
               aria-modal="true"
               aria-labelledby="coordinate-confirm-title"
               className={`
-                w-full max-w-sm rounded-xl bg-white p-5 shadow-xl
+                w-full max-w-sm rounded-xl
+                bg-white p-5 shadow-xl
                 transition-all duration-200
                 ${
                   confirmAnimated
@@ -348,7 +501,7 @@ export default function CoordinateSettings({
                     : "translate-y-2 scale-95 opacity-0"
                 }
               `}
-              onClick={(e) => e.stopPropagation()}
+              onClick={(event) => event.stopPropagation()}
             >
               <h4
                 id="coordinate-confirm-title"
@@ -358,19 +511,47 @@ export default function CoordinateSettings({
               </h4>
 
               <p className="mt-1.5 text-sm text-gray-600">
-                Bạn có chắc muốn thay đổi toàn bộ tọa độ không? Tọa độ cũ sẽ bị
-                ghi đè.
+                Bạn có chắc muốn thay đổi toàn bộ tọa độ không? Cấu hình tọa độ
+                cũ sẽ bị ghi đè.
               </p>
 
-              <p className="mt-4 rounded-md bg-gray-50 px-3 py-2 text-center text-sm font-medium tabular-nums text-gray-700">
-                {pendingLabels[0]} … {pendingLabels[pendingLabels.length - 1]}
-              </p>
+              {/* Preview dữ liệu chuẩn bị lưu */}
+
+              <div className="mt-4 space-y-2 rounded-md bg-gray-50 px-3 py-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="shrink-0 text-gray-500">Label hàng</span>
+
+                  <span className="text-right font-medium tabular-nums text-gray-800">
+                    {pendingLabels.rowLabels.join(" ")}
+                  </span>
+                </div>
+
+                <div className="flex items-start justify-between gap-2">
+                  <span className="shrink-0 text-gray-500">Label cột</span>
+
+                  <span className="text-right font-medium tabular-nums text-gray-800">
+                    {pendingLabels.colLabels.join(" ")}
+                  </span>
+                </div>
+
+                <div className="border-t border-gray-200 pt-2 text-center font-medium text-gray-700">
+                  {pendingLabels.rowLabels[0]}
+                  {pendingLabels.colLabels[0]}
+
+                  {" … "}
+
+                  {pendingLabels.rowLabels[SIZE - 1]}
+                  {pendingLabels.colLabels[SIZE - 1]}
+                </div>
+              </div>
+
+              {/* Popup buttons */}
 
               <div className="mt-5 flex justify-end gap-2">
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => setPendingLabels(null)}
+                  onClick={handleCancelConfirm}
                   className={btnSecondary}
                 >
                   Hủy
@@ -379,7 +560,7 @@ export default function CoordinateSettings({
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={handleConfirmSave}
+                  onClick={() => void handleConfirmSave()}
                   className={btnPrimary}
                 >
                   {saving ? "Đang lưu..." : "Xác nhận"}
@@ -390,14 +571,17 @@ export default function CoordinateSettings({
           document.body,
         )}
 
-      {/* Thông báo thành công / thất bại */}
+      {/* ==================== TOAST ==================== */}
+
       {toast &&
         createPortal(
           <div
             role="status"
             className={`
-              fixed right-4 top-4 z-[100000] flex max-w-sm items-start gap-2.5
-              rounded-lg border px-4 py-3 text-sm shadow-lg
+              fixed right-4 top-4 z-[100000]
+              flex max-w-sm items-start gap-2.5
+              rounded-lg border px-4 py-3
+              text-sm shadow-lg
               ${
                 toast.type === "success"
                   ? "border-gray-200 bg-white text-gray-900"
@@ -408,12 +592,17 @@ export default function CoordinateSettings({
             <span aria-hidden="true" className="font-semibold">
               {toast.type === "success" ? "✓" : "⚠"}
             </span>
+
             <span className="flex-1">{toast.message}</span>
+
             <button
               type="button"
               aria-label="Đóng thông báo"
               onClick={() => setToast(null)}
-              className="-mr-1 px-1 text-lg leading-none opacity-50 hover:opacity-100"
+              className="
+                -mr-1 px-1 text-lg leading-none
+                opacity-50 hover:opacity-100
+              "
             >
               ×
             </button>
@@ -422,4 +611,21 @@ export default function CoordinateSettings({
         )}
     </>
   );
+}
+export default function CoordinateSettings() {
+  const { config, saveGridLabels, isLoading, error } = useGridContext();
+
+  if (isLoading) {
+    return <div className="p-3 text-xs text-gray-500">Đang tải tọa độ...</div>;
+  }
+
+  if (!config) {
+    return (
+      <div className="p-3 text-xs text-red-600">
+        {error || "Không thể tải cấu hình tọa độ"}
+      </div>
+    );
+  }
+
+  return <CoordinateEditor config={config} onSaveLabels={saveGridLabels} />;
 }

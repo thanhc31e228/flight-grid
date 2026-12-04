@@ -13,6 +13,7 @@ import PlaceProvider from "./context/PlaceContext";
 import { speechService } from "./services/speech.service";
 import AppModeProvider from "./components/AppModeContext";
 import ExerciseProvider from "./context/ExerciseContext";
+import GridProvider from "./context/GridContext";
 
 function ProtectedMap() {
   const { user } = useUser();
@@ -28,7 +29,9 @@ function ProtectedMap() {
           <MakerProvider>
             <ExerciseProvider>
               <PlaceProvider>
-                <MapTiler />
+                <GridProvider>
+                  <MapTiler />
+                </GridProvider>
               </PlaceProvider>
             </ExerciseProvider>
           </MakerProvider>
