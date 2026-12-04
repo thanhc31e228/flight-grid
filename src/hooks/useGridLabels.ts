@@ -1,26 +1,34 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 
-import type { GridLabelConfig } from "../features/grid/grid-label.types";
+import type {
+  GridLabelConfig,
+  GridMode,
+} from "../features/grid/grid-label.types";
 
 import {
   buildGridLabels,
   validateGridLabels,
+  SECONDARY_GRID_CONFIG,
 } from "../features/grid/grid-label.utils";
 
 import { gridLabelService } from "../services/grid/grid-label.service";
 
 export function useGridLabels() {
-  const [config, setConfig] = useState<GridLabelConfig | null>(null);
+  // Mặc định mở ứng dụng ở tọa độ chính.
+  const [gridMode, setMode] = useState<GridMode>("primary");
+
+  // Chỉ cấu hình chính lấy từ database.
+  const [primaryConfig, setPrimaryConfig] = useState<GridLabelConfig | null>(
+    null,
+  );
 
   const [isLoading, setIsLoading] = useState(true);
-
   const [isSaving, setIsSaving] = useState(false);
-
   const [error, setError] = useState("");
 
   const savingRef = useRef(false);
 
-  // ==================== LOAD ====================
+  // ==================== LOAD PRIMARY ====================
 
   useEffect(() => {
     const controller = new AbortController();
@@ -35,12 +43,9 @@ export function useGridLabels() {
         if (controller.signal.aborted) return;
 
         const validation = validateGridLabels(result);
+        if (validation) throw new Error(validation);
 
-        if (validation) {
-          throw new Error(validation);
-        }
-
-        setConfig(result);
+        setPrimaryConfig(result);
       } catch (err) {
         if (controller.signal.aborted) return;
 
@@ -48,9 +53,7 @@ export function useGridLabels() {
           err instanceof Error ? err.message : "Không thể tải cấu hình tọa độ",
         );
       } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     };
 
@@ -59,35 +62,51 @@ export function useGridLabels() {
     return () => controller.abort();
   }, []);
 
-  // ==================== GENERATE LABELS ====================
+  // ==================== SWITCH ====================
+
+  const setGridMode = useCallback(
+    (mode: GridMode) => {
+      if (savingRef.current) return;
+      if (mode === "primary" && !primaryConfig) return;
+      setMode(mode);
+    },
+    [primaryConfig],
+  );
+
+  const toggleGridMode = useCallback(() => {
+    if (savingRef.current) return;
+
+    setGridMode(gridMode === "primary" ? "secondary" : "primary");
+  }, [gridMode, setGridMode]);
+
+  // config và gridLabels luôn là bộ đang được chọn.
+  const secondaryConfig = SECONDARY_GRID_CONFIG;
+
+  const config = gridMode === "primary" ? primaryConfig : secondaryConfig;
 
   const gridLabels = useMemo(() => {
-    if (!config) return [];
-
-    return buildGridLabels(config);
+    return config ? buildGridLabels(config) : [];
   }, [config]);
 
-  // Tương thích với code đang sử dụng labelInput
-  const labelInput = useMemo(() => {
-    return gridLabels.join(" ");
-  }, [gridLabels]);
+  const labelInput = useMemo(() => gridLabels.join(" "), [gridLabels]);
 
-  // ==================== SAVE ====================
+  // ==================== SAVE PRIMARY ====================
 
   const saveGridLabels = useCallback(
     async (data: GridLabelConfig): Promise<void> => {
+      // API này chỉ lưu cấu hình chính, bất kể hệ đang áp dụng.
+      if (!primaryConfig) {
+        throw new Error("Chưa tải được cấu hình tọa độ chính.");
+      }
+
       if (savingRef.current) {
         throw new Error("Đang lưu cấu hình tọa độ");
       }
 
       const validation = validateGridLabels(data);
-
-      if (validation) {
-        throw new Error(validation);
-      }
+      if (validation) throw new Error(validation);
 
       savingRef.current = true;
-
       setIsSaving(true);
       setError("");
 
@@ -95,27 +114,28 @@ export function useGridLabels() {
         const updated = await gridLabelService.updateGridLabels(data);
 
         const validation = validateGridLabels(updated);
+        if (validation) throw new Error(validation);
 
-        if (validation) {
-          throw new Error(validation);
-        }
-
-        // Chỉ cập nhật sau khi backend lưu thành công
-        setConfig(updated);
+        setPrimaryConfig(updated);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Không thể lưu tọa độ");
-
-        // Truyền lỗi ra component để hiển thị toast
         throw err;
       } finally {
         savingRef.current = false;
         setIsSaving(false);
       }
     },
-    [],
+    [primaryConfig],
   );
 
   return {
+    gridMode,
+    setGridMode,
+    toggleGridMode,
+
+    primaryConfig,
+    secondaryConfig,
+
     config,
     gridLabels,
     labelInput,

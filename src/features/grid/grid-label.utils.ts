@@ -2,15 +2,29 @@ import type { GridLabelConfig } from "./grid-label.types";
 
 export const GRID_SIZE = 10;
 
-// Sinh 100 tọa độ theo thứ tự hàng, sau đó đến cột
+// Tọa độ phụ cố định, không chỉnh sửa
+export const SECONDARY_GRID_CONFIG: GridLabelConfig = {
+  rowLabels: "4193608257".split(""),
+  colLabels: "7682140953".split(""),
+};
+
+// Sinh 100 tọa độ từ label hàng và cột
 export function buildGridLabels(config: GridLabelConfig): string[] {
   return config.rowLabels.flatMap((row) =>
     config.colLabels.map((col) => `${row}${col}`),
   );
 }
 
-// Kiểm tra danh sách label hàng và cột
+// Kiểm tra cấu hình tọa độ
 export function validateGridLabels(config: GridLabelConfig): string | null {
+  if (
+    !config ||
+    !Array.isArray(config.rowLabels) ||
+    !Array.isArray(config.colLabels)
+  ) {
+    return "Cấu hình tọa độ không hợp lệ.";
+  }
+
   const { rowLabels, colLabels } = config;
 
   if (rowLabels.length !== GRID_SIZE || colLabels.length !== GRID_SIZE) {
@@ -19,7 +33,11 @@ export function validateGridLabels(config: GridLabelConfig): string | null {
 
   const allLabels = [...rowLabels, ...colLabels];
 
-  if (allLabels.some((label) => !/^[0-9]$/.test(label))) {
+  if (
+    allLabels.some(
+      (label) => typeof label !== "string" || !/^[0-9]$/.test(label),
+    )
+  ) {
     return "Mỗi label phải là một chữ số từ 0 đến 9.";
   }
 

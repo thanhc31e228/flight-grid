@@ -3,13 +3,18 @@ import { Fragment, useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Grid2X2 } from "lucide-react";
 
-import type { GridLabelConfig } from "../../features/grid/grid-label.types";
+import type {
+  GridLabelConfig,
+  GridMode,
+} from "../../features/grid/grid-label.types";
 
 import { validateGridLabels } from "../../features/grid/grid-label.utils";
 import { useGridContext } from "../../context/GridContext";
 
 type Props = {
   config: GridLabelConfig;
+  readOnly: boolean;
+  active?: boolean;
 
   onSaveLabels: (config: GridLabelConfig) => Promise<void>;
 };
@@ -55,7 +60,12 @@ const btnPrimary = `
 
 // ==================== COMPONENT ====================
 
-function CoordinateEditor({ config, onSaveLabels }: Props) {
+function CoordinateEditor({
+  config,
+  onSaveLabels,
+  readOnly,
+  active = true,
+}: Props) {
   const [saving, setSaving] = useState(false);
 
   const [error, setError] = useState("");
@@ -93,6 +103,10 @@ function CoordinateEditor({ config, onSaveLabels }: Props) {
 
     setError("");
   }, [config]);
+
+  useEffect(() => {
+    if (!active && !savingRef.current) setPendingLabels(null);
+  }, [active]);
 
   // ==================== CONFIRM ANIMATION ====================
 
@@ -143,7 +157,7 @@ function CoordinateEditor({ config, onSaveLabels }: Props) {
   // ==================== CHANGE ROW LABEL ====================
 
   const handleRowChange = (index: number, value: string) => {
-    if (savingRef.current) return;
+    if (readOnly || savingRef.current) return;
 
     // Mỗi label chỉ chứa một chữ số
     const label = value.replace(/\D/g, "").slice(0, 1);
@@ -158,7 +172,7 @@ function CoordinateEditor({ config, onSaveLabels }: Props) {
   // ==================== CHANGE COLUMN LABEL ====================
 
   const handleColChange = (index: number, value: string) => {
-    if (savingRef.current) return;
+    if (readOnly || savingRef.current) return;
 
     const label = value.replace(/\D/g, "").slice(0, 1);
 
@@ -173,7 +187,7 @@ function CoordinateEditor({ config, onSaveLabels }: Props) {
 
   // Khôi phục về cấu hình đã lưu trong database
   const handleReset = () => {
-    if (savingRef.current) return;
+    if (readOnly || savingRef.current) return;
 
     setRowLabels([...config.rowLabels]);
 
@@ -186,7 +200,7 @@ function CoordinateEditor({ config, onSaveLabels }: Props) {
 
   // Kiểm tra dữ liệu trước khi mở popup xác nhận
   const handleRequestSave = () => {
-    if (savingRef.current) return;
+    if (readOnly || savingRef.current) return;
 
     const data: GridLabelConfig = {
       rowLabels: rowLabels.map((label) => label.trim()),
@@ -213,7 +227,7 @@ function CoordinateEditor({ config, onSaveLabels }: Props) {
   // ==================== CONFIRM SAVE ====================
 
   const handleConfirmSave = async () => {
-    if (!pendingLabels || savingRef.current) {
+    if (readOnly || !pendingLabels || savingRef.current) {
       return;
     }
 
@@ -272,8 +286,9 @@ function CoordinateEditor({ config, onSaveLabels }: Props) {
     colLabels.filter((label) => label.trim()).length;
 
   const isDirty =
-    rowLabels.some((label, index) => label !== config.rowLabels[index]) ||
-    colLabels.some((label, index) => label !== config.colLabels[index]);
+    !readOnly &&
+    (rowLabels.some((label, index) => label !== config.rowLabels[index]) ||
+      colLabels.some((label, index) => label !== config.colLabels[index]));
 
   // ==================== RENDER INPUT ====================
 
@@ -289,7 +304,7 @@ function CoordinateEditor({ config, onSaveLabels }: Props) {
       autoComplete="off"
       value={value}
       maxLength={1}
-      disabled={saving || pendingLabels !== null}
+      disabled={readOnly || saving || pendingLabels !== null}
       onChange={(event) => {
         onChange(event.target.value);
       }}
@@ -318,12 +333,13 @@ function CoordinateEditor({ config, onSaveLabels }: Props) {
 
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-gray-900">
-              Tọa độ bản đồ
+              {readOnly ? "Tọa độ phụ" : "Tọa độ chính"}
             </h3>
 
             <p className="mt-0.5 text-xs text-gray-500">
-              Đặt tên cho 10 hàng và 10 cột. Tọa độ của mỗi ô là label hàng ghép
-              với label cột.
+              {readOnly
+                ? "Cấu hình cố định, chỉ xem, không thể chỉnh sửa."
+                : "Đặt tên cho 10 hàng và 10 cột. Tọa độ của mỗi ô là label hàng ghép với label cột."}
             </p>
           </div>
         </header>
@@ -447,35 +463,41 @@ function CoordinateEditor({ config, onSaveLabels }: Props) {
             )}
           </div>
 
-          <div className="flex gap-2 sm:justify-end">
-            {/* Khôi phục */}
+          {readOnly ? (
+            <span className="text-xs text-gray-500">Cố định · Chỉ xem</span>
+          ) : (
+            <div className="flex gap-2 sm:justify-end">
+              {/* Khôi phục */}
 
-            <button
-              type="button"
-              disabled={saving || !isDirty || pendingLabels !== null}
-              onClick={handleReset}
-              className={`${btnSecondary} flex-1 sm:flex-none`}
-            >
-              Khôi phục
-            </button>
+              <button
+                type="button"
+                disabled={saving || !isDirty || pendingLabels !== null}
+                onClick={handleReset}
+                className={`${btnSecondary} flex-1 sm:flex-none`}
+              >
+                Khôi phục
+              </button>
 
-            {/* Lưu tọa độ */}
+              {/* Lưu tọa độ */}
 
-            <button
-              type="button"
-              disabled={saving || !isDirty || pendingLabels !== null}
-              onClick={handleRequestSave}
-              className={`${btnPrimary} flex-1 sm:flex-none`}
-            >
-              {saving ? "Đang lưu..." : "Lưu tọa độ"}
-            </button>
-          </div>
+              <button
+                type="button"
+                disabled={saving || !isDirty || pendingLabels !== null}
+                onClick={handleRequestSave}
+                className={`${btnPrimary} flex-1 sm:flex-none`}
+              >
+                {saving ? "Đang lưu..." : "Lưu tọa độ"}
+              </button>
+            </div>
+          )}
         </footer>
       </section>
 
       {/* ==================== CONFIRM POPUP ==================== */}
 
-      {pendingLabels &&
+      {active &&
+        !readOnly &&
+        pendingLabels &&
         createPortal(
           <div
             className={`
@@ -573,7 +595,8 @@ function CoordinateEditor({ config, onSaveLabels }: Props) {
 
       {/* ==================== TOAST ==================== */}
 
-      {toast &&
+      {active &&
+        toast &&
         createPortal(
           <div
             role="status"
@@ -613,19 +636,102 @@ function CoordinateEditor({ config, onSaveLabels }: Props) {
   );
 }
 export default function CoordinateSettings() {
-  const { config, saveGridLabels, isLoading, error } = useGridContext();
+  const {
+    gridMode,
+    setGridMode,
+    primaryConfig,
+    secondaryConfig,
+    saveGridLabels,
+    isLoading,
+    isSaving,
+    error,
+  } = useGridContext();
 
-  if (isLoading) {
-    return <div className="p-3 text-xs text-gray-500">Đang tải tọa độ...</div>;
-  }
+  // Chỉ chọn bộ tọa độ để xem, chưa áp dụng lên bản đồ.
+  const [selectedMode, setSelectedMode] = useState<GridMode>(gridMode);
+  const isSecondary = selectedMode === "secondary";
+  const isApplied = selectedMode === gridMode;
+  const canApply =
+    !isSaving && !isApplied && (isSecondary || primaryConfig !== null);
 
-  if (!config) {
-    return (
-      <div className="p-3 text-xs text-red-600">
-        {error || "Không thể tải cấu hình tọa độ"}
+  const handleApply = () => {
+    if (!canApply) return;
+    setGridMode(selectedMode);
+  };
+
+  return (
+    <div className="w-full max-w-[560px] space-y-2">
+      <div className="rounded-md border border-gray-200 bg-white p-2">
+        <div role="group" aria-label="Xem hệ tọa độ" className="flex gap-1">
+          <button
+            type="button"
+            aria-pressed={!isSecondary}
+            disabled={isSaving}
+            onClick={() => setSelectedMode("primary")}
+            className={`${btnBase} ${!isSecondary ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-100"}`}
+          >
+            Tọa độ chính
+          </button>
+          <button
+            type="button"
+            aria-pressed={isSecondary}
+            disabled={isSaving}
+            onClick={() => setSelectedMode("secondary")}
+            className={`${btnBase} ${isSecondary ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-100"}`}
+          >
+            Tọa độ phụ
+          </button>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-2">
+          <span className="text-xs text-gray-600" role="status">
+            Đang áp dụng:{" "}
+            <strong>
+              {gridMode === "primary" ? "Tọa độ chính" : "Tọa độ phụ"}
+            </strong>
+          </span>
+          <button
+            type="button"
+            disabled={!canApply}
+            onClick={handleApply}
+            className={btnPrimary}
+          >
+            {isApplied ? "Đang áp dụng" : "Áp dụng tọa độ"}
+          </button>
+        </div>
+        {!isSecondary && (
+          <p className="mt-1 text-[11px] text-gray-500">
+            Chỉ áp dụng cấu hình đã lưu. Hãy lưu nếu vừa chỉnh sửa label.
+          </p>
+        )}
       </div>
-    );
-  }
 
-  return <CoordinateEditor config={config} onSaveLabels={saveGridLabels} />;
+      {primaryConfig ? (
+        <div hidden={isSecondary}>
+          <CoordinateEditor
+            config={primaryConfig}
+            onSaveLabels={saveGridLabels}
+            readOnly={false}
+            active={!isSecondary}
+          />
+        </div>
+      ) : !isSecondary ? (
+        <div
+          className={`p-3 text-xs ${isLoading ? "text-gray-500" : "text-red-600"}`}
+        >
+          {isLoading
+            ? "Đang tải tọa độ..."
+            : error || "Không thể tải cấu hình tọa độ"}
+        </div>
+      ) : null}
+
+      {isSecondary && (
+        <CoordinateEditor
+          key="secondary"
+          config={secondaryConfig}
+          onSaveLabels={saveGridLabels}
+          readOnly
+        />
+      )}
+    </div>
+  );
 }
