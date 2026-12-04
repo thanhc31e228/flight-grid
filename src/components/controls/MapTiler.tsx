@@ -25,6 +25,7 @@ import { useMapContext } from "../../context/MapContext";
 import PlaceInfoPanel from "./PlaceInfoPanel";
 import { MapFocusTarget } from "../../features/map/map-focus.types";
 import { AppMode, useAppMode } from "../AppModeContext";
+import ExerciseWatermark from "./ExerciseWatermark";
 
 export default function MapTiler() {
   const {
@@ -424,6 +425,7 @@ export default function MapTiler() {
             focusTarget={focusTarget}
             onOpenGridContextMenu={handleOpenGridContextMenu}
           />
+          <ExerciseWatermark />
         </div>
 
         {/* ---------- Lớp 2: toàn bộ UI nổi ----------

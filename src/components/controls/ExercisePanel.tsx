@@ -11,13 +11,14 @@ import {
 import distance from "@turf/distance";
 import { point as turfPoint } from "@turf/helpers";
 import AircraftInfoPanel from "./AircraftInfoPanel";
-import type { Map as MapLibreMap, MapLayerMouseEvent } from "maplibre-gl";
+import { type Map as MapLibreMap, type MapLayerMouseEvent } from "maplibre-gl";
 
 import { smoothLine } from "../MapTiler/utils/smooth-line";
 
 import type { AirCraft } from "../MapTiler/types/map.types";
 
 import type {
+  AircraftFrame,
   ExerciseEntry,
   PlaybackController,
   PlaybackState,
@@ -45,6 +46,8 @@ import {
 } from "../MapTiler/playback/exercise.storage";
 import { useExerciseContext } from "../../context/ExerciseContext";
 import { useAppMode } from "../AppModeContext";
+import type { ExerciseEvent } from "../../types/exercise-event.type";
+import { exerciseService } from "../../services/exercise/exercise.service";
 
 // ======================================
 // TYPES
@@ -89,6 +92,7 @@ function normalizeExerciseEntries(entries: ExerciseEntry[]): ExerciseEntry[] {
     };
   });
 }
+
 // Keep manually edited scheduling when recording updates aircraft geometry.
 function mergeRecordedEntries(
   previous: ExerciseEntry[],
@@ -175,7 +179,15 @@ export default function ExercisePanel({
 }: ExercisePanelProps) {
   // Playback bài tập đang mở
   const playbackRef = useRef<PlaybackController | null>(null);
+  const [remoteAircrafts, setRemoteAircrafts] = useState<AirCraft[]>([]);
+  const remoteSession = useRef<string | null>(null);
+  const received = useRef(new Map<string, number>());
+  const session = useRef<string | null>(null);
+  const sent = useRef(new Map<string, number>());
+  const [following, setFollowing] = useState(false);
+  const hostRef = useRef(false);
 
+  const [wsConnected, setWsConnected] = useState(false);
   const [playbackState, setPlaybackState] = useState<PlaybackState>({
     status: "idle",
     progress: 0,
@@ -211,6 +223,8 @@ export default function ExercisePanel({
     loadExercises(),
   );
   const [activeId, setActiveId] = useState<string | null>(null);
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
   const [view, setView] = useState<PanelView>("list");
 
   // Mỗi lần danh sách đổi thì ghi xuống localStorage
@@ -258,6 +272,64 @@ export default function ExercisePanel({
   const [recordingId, setRecordingId] = useState<string | null>(null);
   const [recElapsed, setRecElapsed] = useState(0);
   const isRecording = recordingId !== null;
+  const recordingRef = useRef(isRecording);
+  recordingRef.current = isRecording;
+  useEffect(() => {
+    if (!isExerciseMode) return;
+    exerciseService.connect((event: ExerciseEvent) => {
+      if (hostRef.current || recordingRef.current) return;
+      const key = `${event.senderId}:${event.sessionId}`;
+      if (event.type === "STOP") {
+        if (remoteSession.current !== key) return;
+        remoteSession.current = null;
+        received.current.clear();
+        setRemoteAircrafts([]);
+        setFollowing(false);
+        return;
+      }
+      if (event.type === "START" || remoteSession.current !== key) {
+        remoteSession.current = key;
+        received.current.clear();
+        setRemoteAircrafts([]);
+        setFollowing(true);
+        setActiveId(null);
+        setView("list");
+        stopPlayback();
+      }
+      if (event.type !== "POINT") return;
+      const { aircraft, aircraftId, point, pointIndex } = event;
+      if (!aircraft || !aircraftId || !point || pointIndex == null) return;
+      if (pointIndex <= (received.current.get(aircraftId) ?? -1)) return;
+      received.current.set(aircraftId, pointIndex);
+      setRemoteAircrafts((prev) => {
+        const old = prev.find((a) => a.id === aircraftId);
+        const next: AirCraft = {
+          ...aircraft,
+          id: aircraftId,
+          points: [...(old?.points ?? []), point],
+        };
+        return old
+          ? prev.map((a) => (a.id === aircraftId ? next : a))
+          : [...prev, next];
+      });
+    }, setWsConnected);
+    return () => {
+      if (session.current && activeIdRef.current)
+        exerciseService.publish({
+          type: "STOP",
+          sessionId: session.current,
+          exerciseId: activeIdRef.current,
+        });
+      session.current = null;
+      hostRef.current = false;
+      remoteSession.current = null;
+      received.current.clear();
+      setRemoteAircrafts([]);
+      setFollowing(false);
+      setWsConnected(false);
+      void exerciseService.disconnect();
+    };
+  }, [isExerciseMode, stopPlayback]);
   useEffect(() => {
     if (!recordingId) return;
     const id = setInterval(() => setRecElapsed(getRecordingElapsed()), 250);
@@ -273,6 +345,7 @@ export default function ExercisePanel({
     }));
   }, [recordingId, exerciseAircrafts, getRecordingEntries, updateExercise]);
   const startRecording = () => {
+    if (following || hostRef.current) return;
     if (activeExercise) {
       const initialEntries = resolveStartOffsets(
         normalizeExerciseEntries(activeExercise.entries),
@@ -330,13 +403,14 @@ export default function ExercisePanel({
   // ======================================
 
   const createNew = () => {
+    if (hostRef.current || following) return;
     setActiveId(null);
     setView("detail");
   };
   const openExercise = (id: string) => {
     const exercise = exercises.find((ex) => ex.id === id);
 
-    if (!exercise || isRecording) return;
+    if (!exercise || isRecording || following || hostRef.current) return;
 
     playbackRef.current?.stop();
     stopPlayback();
@@ -353,7 +427,8 @@ export default function ExercisePanel({
   };
 
   const openList = () => {
-    if (isRecording) return;
+    if (isRecording || hostRef.current || following) return;
+    setFollowing(false);
 
     playbackRef.current?.stop();
 
@@ -377,7 +452,7 @@ export default function ExercisePanel({
   };
 
   const renameExercise = (name: string) => {
-    if (!activeExercise) return;
+    if (!activeExercise || following || hostRef.current) return;
     const trimmed = name.trim();
     const now = Date.now();
     updateExercise(activeExercise.id, (ex) =>
@@ -391,7 +466,7 @@ export default function ExercisePanel({
     aircraftId: string,
     patch: Partial<Omit<ExerciseEntry, "aircraft">>,
   ) => {
-    if (!activeExercise) return;
+    if (!activeExercise || following || hostRef.current) return;
 
     if (String(activeExercise.entries[0]?.aircraft.id) === aircraftId) {
       return;
@@ -411,7 +486,7 @@ export default function ExercisePanel({
 
   // Xóa 1 máy bay khỏi bài tập (không xóa trên bản đồ)
   const removeAircraft = (aircraftId: string, label: string) => {
-    if (!activeExercise) return;
+    if (!activeExercise || following || hostRef.current) return;
     if (!window.confirm(`Xóa "${label}" khỏi bài tập?`)) return;
 
     // Đang ghi thì không cho tự thêm lại máy bay này
@@ -487,21 +562,34 @@ export default function ExercisePanel({
   const [selectedPlaybackId, setSelectedPlaybackId] = useState<string | null>(
     null,
   );
-  const selectedPlaybackAircraft =
-    playbackEntries.find(
-      ({ aircraft }) => String(aircraft.id) === selectedPlaybackId,
-    )?.aircraft ?? null;
+  const selectedPlaybackAircraft = following
+    ? (remoteAircrafts.find(
+        (aircraft) => String(aircraft.id) === selectedPlaybackId,
+      ) ?? null)
+    : (playbackEntries.find(
+        ({ aircraft }) => String(aircraft.id) === selectedPlaybackId,
+      )?.aircraft ?? null);
   const selectedProgress = playbackState.aircrafts.find(
     (frame) => frame.id === selectedPlaybackId,
   );
 
   const displayedAircraft = useMemo(() => {
-    if (!selectedPlaybackAircraft || !selectedProgress) return null;
+    if (!selectedPlaybackAircraft) return null;
+
+    // Máy nhận bài tập qua WebSocket
+    if (following) {
+      return selectedPlaybackAircraft;
+    }
+
+    if (!selectedProgress) return null;
+
     const points = selectedPlaybackAircraft.points;
+
     const index = Math.min(
       selectedProgress.currentPointIndex,
       points.length - 2,
     );
+
     const speed =
       selectedProgress.status === "flying" && index >= 0
         ? distance(
@@ -511,26 +599,50 @@ export default function ExercisePanel({
           ) /
           (PLAYBACK_SEGMENT_DURATION / 1000)
         : 0;
-    return { ...selectedPlaybackAircraft, speed };
-  }, [selectedPlaybackAircraft, selectedProgress]);
+
+    return {
+      ...selectedPlaybackAircraft,
+      speed,
+    };
+  }, [selectedPlaybackAircraft, selectedProgress, following]);
 
   useEffect(() => {
-    if (!isPlayback) setSelectedPlaybackId(null);
-  }, [isPlayback]);
+    if (!isPlayback && !following) {
+      setSelectedPlaybackId(null);
+    }
+  }, [isPlayback, following]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !isPlayback || !isExerciseMode) return;
-    const layer = "aircraft-playback-layer";
-    const click = (event: MapLayerMouseEvent) => {
-      const id = event.features?.[0]?.properties?.id;
-      if (id != null) setSelectedPlaybackId(String(id));
+
+    if (!map || !mapReady || !isExerciseMode || (!isPlayback && !following)) {
+      return;
+    }
+
+    const layers = ["aircraft-playback-layer", "playback-points-layer"].filter(
+      (id) => !!map.getLayer(id),
+    );
+
+    const handleClick = (event: MapLayerMouseEvent) => {
+      const properties = event.features?.[0]?.properties;
+
+      const id = properties?.aircraftId ?? properties?.id;
+
+      if (id != null) {
+        setSelectedPlaybackId(String(id));
+      }
     };
-    map.on("click", layer, click);
+
+    for (const layer of layers) {
+      map.on("click", layer, handleClick);
+    }
+
     return () => {
-      map.off("click", layer, click);
+      for (const layer of layers) {
+        map.off("click", layer, handleClick);
+      }
     };
-  }, [mapRef, mapReady, isPlayback, isExerciseMode]);
+  }, [mapRef, mapReady, isPlayback, isExerciseMode, following]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -542,7 +654,12 @@ export default function ExercisePanel({
     clearPlaybackAircraft(map);
     clearPlaybackTrail(map);
 
-    if (!isExerciseMode || isRecording || playbackEntries.length === 0) {
+    if (
+      !isExerciseMode ||
+      isRecording ||
+      following ||
+      playbackEntries.length === 0
+    ) {
       setPlaybackState({
         status: "idle",
         progress: 0,
@@ -571,6 +688,42 @@ export default function ExercisePanel({
 
       onStateChange: (state) => {
         setPlaybackState(state);
+        if (
+          !hostRef.current ||
+          !session.current ||
+          !activeId ||
+          !exerciseService.isConnected()
+        )
+          return;
+        if (state.status !== "playing" && state.status !== "completed") return;
+        for (const entry of playbackEntries) {
+          const { points, ...aircraft } = entry.aircraft;
+          const elapsed = state.elapsedTime - (entry.startOffset ?? 0);
+          if (elapsed < 0) continue;
+          const reached = Math.min(
+            points.length - 1,
+            Math.floor(elapsed / PLAYBACK_SEGMENT_DURATION),
+          );
+          for (
+            let i = (sent.current.get(aircraft.id) ?? -1) + 1;
+            i <= reached;
+            i++
+          ) {
+            if (
+              !exerciseService.publish({
+                type: "POINT",
+                sessionId: session.current,
+                exerciseId: activeId,
+                aircraftId: aircraft.id,
+                aircraft,
+                point: points[i],
+                pointIndex: i,
+              })
+            )
+              break;
+            sent.current.set(aircraft.id, i);
+          }
+        }
       },
     });
 
@@ -589,8 +742,60 @@ export default function ExercisePanel({
         clearPlaybackTrail(map);
       }
     };
-  }, [mapRef, mapReady, playbackEntries, isRecording, isExerciseMode]);
-
+  }, [
+    mapRef,
+    mapReady,
+    playbackEntries,
+    isRecording,
+    isExerciseMode,
+    following,
+    activeId,
+  ]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !isExerciseMode || !following) return;
+    const entries: ExerciseEntry[] = remoteAircrafts.map((aircraft) => ({
+      aircraft,
+      startOffset: 0,
+      path: aircraft.points.map((p) => [p.lng, p.lat] as [number, number]),
+    }));
+    const frames = remoteAircrafts.flatMap((aircraft) => {
+      const point = aircraft.points.at(-1);
+      if (!point) return [];
+      const previous = aircraft.points.at(-2);
+      const bearing = previous
+        ? (Math.atan2(
+            (point.lng - previous.lng) * Math.cos((point.lat * Math.PI) / 180),
+            point.lat - previous.lat,
+          ) *
+            180) /
+          Math.PI
+        : 0;
+      return [
+        {
+          id: aircraft.id,
+          color: aircraft.color ?? "red",
+          status: "flying",
+          visible: true,
+          position: point,
+          bearing,
+          currentPointIndex: aircraft.points.length - 1,
+          trail: aircraft.points.map((p) => [p.lng, p.lat]),
+          progress: 0,
+        } as AircraftFrame,
+      ];
+    });
+    updatePlaybackFrames(
+      map,
+      frames,
+      buildPlaybackWaypoints(entries),
+      new Map(remoteAircrafts.map((a) => [a.id, a])),
+    );
+    return () => {
+      clearPlaybackAircraft(map);
+      clearPlaybackTrail(map);
+    };
+  }, [mapRef, mapReady, isExerciseMode, following, remoteAircrafts]);
   useEffect(() => {
     if (isExerciseMode) return;
     stopPlayback();
@@ -621,11 +826,18 @@ export default function ExercisePanel({
 
   // ===== SEEK TRÊN THANH PROGRESS =====
   const progressBarRef = useRef<HTMLDivElement>(null);
-  const wasPlayingRef = useRef(false);
+  const scrubbingRef = useRef(false);
   // null = không kéo; số = vị trí đang kéo (0..1)
   const [scrubProgress, setScrubProgress] = useState<number | null>(null);
 
+  useEffect(() => {
+    scrubbingRef.current = false;
+    setScrubProgress(null);
+  }, [activeId, isExerciseMode, isRecording]);
+
   const canSeek =
+    !following &&
+    !hostRef.current &&
     hasPlaybackRoute &&
     !isRecording &&
     playbackAircraftCount > 0 &&
@@ -645,39 +857,30 @@ export default function ExercisePanel({
   };
 
   const seekTo = (ratio: number) => {
-    if (!isPlayback && !startPlayback()) return;
+    if (following || hostRef.current || isRecording || !startPlayback()) return;
     playbackRef.current?.seekTo(ratio);
   };
 
   const handleScrubStart = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!canSeek) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-
-    // Đang chạy thì tạm dừng trong lúc kéo, thả ra sẽ chạy tiếp
-    wasPlayingRef.current = playbackState.status === "playing";
-    if (wasPlayingRef.current) playbackRef.current?.pause();
-
-    const ratio = ratioFromClientX(e.clientX);
-    setScrubProgress(ratio);
-    seekTo(ratio);
+    scrubbingRef.current = true;
+    setScrubProgress(ratioFromClientX(e.clientX));
   };
 
   const handleScrubMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (scrubProgress === null) return;
-    const ratio = ratioFromClientX(e.clientX);
-    setScrubProgress(ratio);
-    seekTo(ratio);
+    if (!scrubbingRef.current) return;
+    setScrubProgress(ratioFromClientX(e.clientX));
   };
 
   const handleScrubEnd = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (scrubProgress === null) return;
+    if (!scrubbingRef.current) return;
+    scrubbingRef.current = false;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
+    if (e.type !== "pointercancel") seekTo(ratioFromClientX(e.clientX));
     setScrubProgress(null);
-
-    if (wasPlayingRef.current) playbackRef.current?.resume();
-    wasPlayingRef.current = false;
   };
 
   // Bàn phím: ← → tua 5 giây, Home/End về đầu/cuối
@@ -696,12 +899,60 @@ export default function ExercisePanel({
     e.preventDefault();
     seekTo(Math.min(1, Math.max(0, next)));
   };
-
+  const beginSession = () => {
+    if (!activeId) return false;
+    session.current = createExerciseId();
+    sent.current.clear();
+    hostRef.current = true;
+    exerciseService.publish({
+      type: "START",
+      sessionId: session.current,
+      exerciseId: activeId,
+    });
+    return true;
+  };
+  const handlePlay = () => {
+    if (following || isRecording || !activeExercise || !startPlayback()) return;
+    const controller = playbackRef.current;
+    if (!controller || controller.getState().status === "playing") return;
+    if (controller.getState().status === "paused" && hostRef.current)
+      controller.resume();
+    else if (beginSession()) controller.play();
+  };
+  const handlePause = () => {
+    if (!following) playbackRef.current?.pause();
+  };
+  const handleStop = () => {
+    if (following) return;
+    if (session.current && activeId)
+      exerciseService.publish({
+        type: "STOP",
+        sessionId: session.current,
+        exerciseId: activeId,
+      });
+    session.current = null;
+    hostRef.current = false;
+    sent.current.clear();
+    playbackRef.current?.stop();
+    stopPlayback();
+    if (mapRef.current) {
+      clearPlaybackAircraft(mapRef.current);
+      clearPlaybackTrail(mapRef.current);
+    }
+  };
+  const handleReplay = () => {
+    if (following || isRecording || !activeExercise || !startPlayback()) return;
+    if (beginSession()) playbackRef.current?.replay();
+  };
+  const handleChangeSpeed = (speed: number) => {
+    if (!following && !isRecording) playbackRef.current?.setSpeed(speed);
+  };
   const content = (
     <>
       {/* ======================================
     PLAYBACK TOGGLE BUTTON
 ====================================== */}
+
       <button
         type="button"
         onClick={() => {
@@ -723,7 +974,12 @@ export default function ExercisePanel({
       {isPlaybackPanelOpen && (
         <div className="custom-scrollbar pointer-events-auto absolute left-0 top-full z-30 mt-1 flex max-h-[calc(100dvh-100px)] w-[360px] max-w-[85vw] flex-col gap-3 overflow-y-auto rounded-md border border-gray-300 bg-white p-3">
           {/* ===================== DANH SÁCH BÀI TẬP ĐÃ LƯU ===================== */}
-          {view === "list" && (
+          {following && (
+            <div className="rounded bg-slate-50 p-2 text-xs">
+              Đang theo dõi bài tập · {remoteAircrafts.length} máy bay
+            </div>
+          )}
+          {!following && view === "list" && (
             <>
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -788,7 +1044,7 @@ export default function ExercisePanel({
           )}
 
           {/* ===================== CHI TIẾT BÀI TẬP ===================== */}
-          {view === "detail" && (
+          {!following && view === "detail" && (
             <>
               {/* Header */}
               <div className="flex items-center justify-between gap-2">
@@ -811,6 +1067,7 @@ export default function ExercisePanel({
                   key={`${activeExercise.id}:${activeExercise.name}`}
                   type="text"
                   aria-label="Tên bài tập"
+                  readOnly={following || playbackState.status !== "idle"}
                   defaultValue={activeExercise.name}
                   onBlur={(e) => renameExercise(e.target.value)}
                   className="w-full rounded border border-transparent px-1.5 py-0.5 text-sm font-semibold text-slate-800 outline-none hover:border-slate-200 focus:border-blue-400"
@@ -821,13 +1078,29 @@ export default function ExercisePanel({
                 </div>
               )}
 
+              {activeExercise && !isRecording && (
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${wsConnected ? "bg-emerald-500" : "bg-slate-400"}`}
+                  />
+                  {wsConnected
+                    ? following
+                      ? "Đang theo dõi bài tập được chia sẻ"
+                      : "WebSocket đã kết nối"
+                    : "Chưa kết nối - vẫn có thể phát local"}
+                </div>
+              )}
+
               {/* ===== Ghi bài tập: bài tập mới hoặc đang ghi ===== */}
 
               <div className="flex flex-col gap-1.5 rounded border border-slate-200 p-2">
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    disabled={playbackState.status === "playing"}
+                    disabled={
+                      following ||
+                      (playbackState.status !== "idle" && !isRecording)
+                    }
                     onClick={isRecording ? stopRecording : startRecording}
                     className={`rounded px-3 py-1.5 text-xs font-medium text-white
     disabled:cursor-not-allowed disabled:opacity-40 ${
@@ -901,7 +1174,10 @@ export default function ExercisePanel({
                                 label: e.aircraft.name ?? String(e.aircraft.id),
                               }))}
                             onChange={(patch) => updateEntry(id, patch)}
-                            disabled={playbackState.status === "playing"}
+                            disabled={
+                              following ||
+                              (playbackState.status !== "idle" && !isRecording)
+                            }
                             onRemove={() => removeAircraft(id, label)}
                           />
                         );
@@ -939,24 +1215,12 @@ export default function ExercisePanel({
                     </div>
                   </div>
 
-                  {/* Buttons: Play/Replay bị khóa khi đang ghi */}
+                  {/* Điều khiển qua WebSocket */}
                   <div className="grid grid-cols-4 gap-1.5">
                     <button
                       type="button"
-                      disabled={!hasPlaybackRoute || isRecording}
-                      onClick={() => {
-                        if (
-                          !playbackRef.current ||
-                          (!isPlayback && !startPlayback())
-                        )
-                          return;
-
-                        if (playbackState.status === "paused") {
-                          playbackRef.current?.resume();
-                        } else {
-                          playbackRef.current?.play();
-                        }
-                      }}
+                      disabled={following || !hasPlaybackRoute || isRecording}
+                      onClick={handlePlay}
                       className="rounded bg-gray-700 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {playbackState.status === "paused" ? "Tiếp tục" : "Play"}
@@ -964,8 +1228,8 @@ export default function ExercisePanel({
 
                     <button
                       type="button"
-                      disabled={playbackState.status !== "playing"}
-                      onClick={() => playbackRef.current?.pause()}
+                      disabled={following || playbackState.status !== "playing"}
+                      onClick={handlePause}
                       className="rounded bg-gray-700 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Pause
@@ -973,15 +1237,8 @@ export default function ExercisePanel({
 
                     <button
                       type="button"
-                      disabled={playbackAircraftCount === 0}
-                      onClick={() => {
-                        playbackRef.current?.stop();
-
-                        if (mapRef.current) {
-                          clearPlaybackAircraft(mapRef.current);
-                          clearPlaybackTrail(mapRef.current);
-                        }
-                      }}
+                      disabled={following || playbackState.status === "idle"}
+                      onClick={handleStop}
                       className="rounded bg-gray-700 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Stop
@@ -989,16 +1246,8 @@ export default function ExercisePanel({
 
                     <button
                       type="button"
-                      disabled={!hasPlaybackRoute || isRecording}
-                      onClick={() => {
-                        if (
-                          !playbackRef.current ||
-                          (!isPlayback && !startPlayback())
-                        )
-                          return;
-
-                        playbackRef.current?.replay();
-                      }}
+                      disabled={following || !hasPlaybackRoute || isRecording}
+                      onClick={handleReplay}
                       className="rounded bg-gray-700 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Replay
@@ -1014,10 +1263,9 @@ export default function ExercisePanel({
                     <select
                       aria-label="Playback speed"
                       value={playbackState.speedMultiplier}
+                      disabled={following || isRecording}
                       onChange={(event) =>
-                        playbackRef.current?.setSpeed(
-                          Number(event.target.value),
-                        )
+                        handleChangeSpeed(Number(event.target.value))
                       }
                       className="rounded border border-slate-200 bg-white px-2 py-0.5 text-xs outline-none focus:border-blue-400"
                     >
@@ -1086,19 +1334,20 @@ export default function ExercisePanel({
     <>
       {isExerciseMode && toolbarSlot && createPortal(content, toolbarSlot)}
       {isExerciseMode &&
-        isPlayback &&
-        selectedPlaybackAircraft &&
-        selectedProgress &&
-        selectedProgress.status !== "waiting" && (
+        (isPlayback || following) &&
+        displayedAircraft &&
+        (following ||
+          (selectedProgress && selectedProgress.status !== "waiting")) && (
           <div className="pointer-events-auto absolute bottom-20 right-12 z-[1100] max-w-[85vw]">
             <div className="mb-1 flex items-center justify-between rounded border border-gray-300 bg-white px-2 py-1 text-xs">
               <span>
-                Bài tập ·{" "}
-                {selectedProgress.status === "completed"
-                  ? "Hoàn thành"
-                  : "Đang bay"}{" "}
-                · {Math.round(selectedProgress.progress * 100)}%
+                {following
+                  ? "Bài tập · Đang theo dõi"
+                  : selectedProgress?.status === "completed"
+                    ? "Bài tập · Hoàn thành"
+                    : "Bài tập · Đang bay"}
               </span>
+
               <button
                 type="button"
                 aria-label="Đóng thông tin"
@@ -1107,6 +1356,7 @@ export default function ExercisePanel({
                 ✕
               </button>
             </div>
+
             <AircraftInfoPanel aircraft={displayedAircraft} />
           </div>
         )}

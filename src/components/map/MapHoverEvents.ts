@@ -81,6 +81,12 @@ export function registerWaypointHoverEvents(map: MapLibreMap) {
     500,
   );
 
+  const HOVER_LAYERS = [
+    "aircraft-playback-layer",
+    "playback-points-layer",
+    "points-layer",
+  ];
+
   const resetHover = () => {
     popup?.remove();
 
@@ -92,16 +98,23 @@ export function registerWaypointHoverEvents(map: MapLibreMap) {
   };
 
   const handleMouseMove = (e: MapMouseEvent) => {
-    if (!map.getLayer("points-layer")) {
+    // Chỉ query các layer đang tồn tại
+    const availableLayers = HOVER_LAYERS.filter((id) => !!map.getLayer(id));
+
+    if (availableLayers.length === 0) {
       resetHover();
       return;
     }
 
     const features = map.queryRenderedFeatures(e.point, {
-      layers: ["points-layer"],
+      layers: availableLayers,
     });
 
-    const feature = features[0];
+    // Ưu tiên máy bay đang bay, sau đó đến waypoint
+    const feature =
+      features.find((f) => f.layer.id === "aircraft-playback-layer") ??
+      features.find((f) => f.layer.id === "playback-points-layer") ??
+      features.find((f) => f.layer.id === "points-layer");
 
     if (!feature || feature.geometry.type !== "Point") {
       resetHover();
@@ -112,24 +125,32 @@ export function registerWaypointHoverEvents(map: MapLibreMap) {
 
     const properties = feature.properties;
 
-    const isLast = properties?.isLast === true || properties?.isLast === "true";
+    const isPlaybackAircraft = feature.layer.id === "aircraft-playback-layer";
 
-    const idAircraft = String(properties?.aircraftId ?? "");
+    const isLast =
+      isPlaybackAircraft ||
+      properties?.isLast === true ||
+      properties?.isLast === "true";
 
-    const gridId = formatGridId(properties?.coordinateGridId) ?? "Waypoint";
+    const idAircraft = String(properties?.aircraftId ?? properties?.id ?? "");
 
-    const speed = properties?.speed;
+    const gridId = formatGridId(properties?.coordinateGridId) ?? "--";
+
+    const rawSpeed = properties?.speed;
+
+    const speed =
+      rawSpeed != null && rawSpeed !== "" && Number.isFinite(Number(rawSpeed))
+        ? Number(rawSpeed)
+        : undefined;
 
     const baseCoordinates = getBaseCoordinates();
 
-    // Tính phương vị
+    // Phương vị
     const bearing = getBearing(baseCoordinates, coordinates);
 
-    const rawMil = bearingToMil(bearing);
+    const mil = formatMil(bearingToMil(bearing));
 
-    const mil = formatMil(rawMil);
-
-    // Tính cự ly theo mét
+    // Cự ly
     const distanceMeters = Math.round(
       getDistanceMeters(baseCoordinates, coordinates),
     );
@@ -143,23 +164,8 @@ export function registerWaypointHoverEvents(map: MapLibreMap) {
       distanceMeters,
     };
 
-    // ========================================
-    // PHÁT AUDIO KHI HOVER POINT CUỐI
-    // ========================================
-
-    // if (isLast && idAircraft) {
-    //   const hoverKey = [idAircraft, coordinates[0], coordinates[1]].join(":");
-
-    //   const audioFiles = getWaypointAudioFiles(idAircraft, mil, distanceMeters);
-
-    //   hoverAudio.hover(hoverKey, audioFiles);
-    // } else {
-    //   hoverAudio.reset();
-    // }
-
-    // ========================================
-    // HIỂN THỊ POPUP
-    // ========================================
+    // Audio giữ nguyên trạng thái tắt như code hiện tại.
+    // Có thể bật lại khi cần.
 
     const name = JSON.stringify(data);
 
@@ -176,9 +182,7 @@ export function registerWaypointHoverEvents(map: MapLibreMap) {
     }
 
     if (currentName !== name) {
-      const content = createWaypointPopupContent(data);
-
-      popup.setDOMContent(content);
+      popup.setDOMContent(createWaypointPopupContent(data));
 
       currentName = name;
     }

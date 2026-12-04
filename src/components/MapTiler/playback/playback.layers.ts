@@ -180,13 +180,23 @@ export function updatePlaybackFrames(
         ...(waypoints.get(f.id) ?? []).slice(0, f.currentPointIndex + 1),
       );
     }
+    const aircraftInfo = aircrafts.get(f.id);
+
+    const currentPoint = aircraftInfo?.points[f.currentPointIndex];
     if (f.visible && f.position)
       aircraft.features.push({
         type: "Feature",
         properties: {
           id: f.id,
+          aircraftId: f.id,
           color: f.color,
           bearing: f.bearing,
+
+          isLast: true,
+
+          coordinateGridId: currentPoint?.coordinateGridId ?? "",
+
+          speed: aircraftInfo?.speed ?? null,
         },
         geometry: {
           type: "Point",
@@ -266,6 +276,13 @@ export function buildPlaybackWaypoints(entries: ExerciseEntry[]) {
               ? String(Math.floor(total / 60)).padStart(2, "0") +
                 String(total % 60).padStart(2, "0")
               : "",
+            aircraftId: String(aircraft.id),
+
+            coordinateGridId: points[i].coordinateGridId ?? "",
+
+            isLast: i === points.length - 1,
+
+            speed: aircraft.speed ?? null,
           },
         };
       }),

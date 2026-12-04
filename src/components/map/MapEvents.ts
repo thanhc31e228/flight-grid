@@ -117,7 +117,7 @@ export function registerMapEvents(
   // ======================================
 
   const handleMouseMove = (event: MapMouseEvent) => {
-    if (disposed || !map.isStyleLoaded()) return;
+    if (disposed) return;
 
     const features = queryFeatures(event, GRID_LAYERS);
 
@@ -200,7 +200,11 @@ export function registerMapEvents(
     if (event.originalEvent.ctrlKey) return;
 
     // Click waypoint có sẵn thì không thêm mới
-    const pointFeatures = queryFeatures(event, ["points-layer"]);
+    const pointFeatures = queryFeatures(event, [
+      "points-layer",
+      "playback-points-layer",
+      "aircraft-playback-layer",
+    ]);
 
     if (pointFeatures.length > 0) return;
 
