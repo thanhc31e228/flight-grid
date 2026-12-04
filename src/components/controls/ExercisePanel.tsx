@@ -48,6 +48,8 @@ import { useExerciseContext } from "../../context/ExerciseContext";
 import { useAppMode } from "../AppModeContext";
 import type { ExerciseEvent } from "../../types/exercise-event.type";
 import { exerciseService } from "../../services/exercise/exercise.service";
+import { speechService } from "../../services/speech.service";
+import { buildPointAnnouncement } from "../../services/exercise/point-announcement";
 
 // ======================================
 // TYPES
@@ -74,6 +76,22 @@ const STATUS_LABEL: Record<PlaybackState["status"], string> = {
   paused: "Tạm dừng",
   completed: "Hoàn thành",
 };
+
+// Các file âm thanh cần tải trước
+const SPEECH_FILES = [
+  "top",
+  "phuong-vi",
+  "cu-ly",
+  "do-cao",
+  "nghin",
+  "tram",
+  "muoi",
+  "muoi-hang-chuc",
+  "linh",
+  "lam",
+  "mot",
+  ..."0123456789".split(""),
+];
 
 const EMPTY_ENTRIES: ExerciseEntry[] = [];
 function normalizeExerciseEntries(entries: ExerciseEntry[]): ExerciseEntry[] {
@@ -169,6 +187,28 @@ const formatPlaybackTime = (milliseconds: number) => {
   return `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
 };
 
+// Đọc 1 điểm mới, dùng chung cho máy phát và máy nhận
+function announcePoint(
+  aircraft: { name?: string; altitude?: unknown },
+  point: { lat: number; lng: number },
+) {
+  void speechService
+    .enqueue(
+      buildPointAnnouncement({
+        name: aircraft.name,
+        lat: point.lat,
+        lng: point.lng,
+      }),
+      {
+        speed: 1.2,
+        gap: 0,
+        pause: 0.3,
+        maxBacklog: 15,
+      },
+    )
+    .catch(console.error);
+}
+
 // ======================================
 // EXERCISE PANEL
 // ======================================
@@ -184,6 +224,8 @@ export default function ExercisePanel({
   const received = useRef(new Map<string, number>());
   const session = useRef<string | null>(null);
   const sent = useRef(new Map<string, number>());
+  // Điểm đã đọc ở máy phát (theo từng máy bay)
+  const spoken = useRef(new Map<string, number>());
   const [following, setFollowing] = useState(false);
   const hostRef = useRef(false);
 
@@ -216,6 +258,25 @@ export default function ExercisePanel({
   }, []);
 
   // ======================================
+  // ÂM THANH: mở khóa + tải trước
+  // ======================================
+
+  useEffect(() => {
+    const unlock = () => void speechService.unlock();
+
+    window.addEventListener("pointerdown", unlock, { once: true });
+    window.addEventListener("keydown", unlock, { once: true });
+
+    // Tải trước để lần đọc đầu tiên không bị trễ
+    speechService.preload(SPEECH_FILES).catch(console.error);
+
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
+  // ======================================
   // THƯ VIỆN BÀI TẬP (localStorage)
   // ======================================
 
@@ -226,6 +287,21 @@ export default function ExercisePanel({
   const activeIdRef = useRef(activeId);
   activeIdRef.current = activeId;
   const [view, setView] = useState<PanelView>("list");
+
+  // Kết thúc phiên phát: báo STOP cho máy nhận và tắt loa máy mình
+  const endSession = useCallback(() => {
+    if (session.current && activeIdRef.current)
+      exerciseService.publish({
+        type: "STOP",
+        sessionId: session.current,
+        exerciseId: activeIdRef.current,
+      });
+    session.current = null;
+    hostRef.current = false;
+    sent.current.clear();
+    spoken.current.clear();
+    speechService.stop();
+  }, []);
 
   // Mỗi lần danh sách đổi thì ghi xuống localStorage
   useEffect(() => {
@@ -274,33 +350,45 @@ export default function ExercisePanel({
   const isRecording = recordingId !== null;
   const recordingRef = useRef(isRecording);
   recordingRef.current = isRecording;
+
+  // Nhận sự kiện từ WebSocket (máy theo dõi)
   useEffect(() => {
     if (!isExerciseMode) return;
     exerciseService.connect((event: ExerciseEvent) => {
+      // Máy đang phát hoặc đang ghi thì bỏ qua sự kiện từ máy khác
       if (hostRef.current || recordingRef.current) return;
       const key = `${event.senderId}:${event.sessionId}`;
+
       if (event.type === "STOP") {
         if (remoteSession.current !== key) return;
         remoteSession.current = null;
         received.current.clear();
+        speechService.stop(); // Máy phát dừng thì máy nhận cũng tắt tiếng
         setRemoteAircrafts([]);
         setFollowing(false);
         return;
       }
+
       if (event.type === "START" || remoteSession.current !== key) {
         remoteSession.current = key;
         received.current.clear();
+        speechService.stop(); // Phiên mới thì bỏ tiếng của phiên cũ
         setRemoteAircrafts([]);
         setFollowing(true);
         setActiveId(null);
         setView("list");
         stopPlayback();
       }
+
       if (event.type !== "POINT") return;
       const { aircraft, aircraftId, point, pointIndex } = event;
       if (!aircraft || !aircraftId || !point || pointIndex == null) return;
       if (pointIndex <= (received.current.get(aircraftId) ?? -1)) return;
       received.current.set(aircraftId, pointIndex);
+
+      // Đọc điểm mới (đặt ngoài setState để không bị đọc 2 lần trong StrictMode)
+      announcePoint(aircraft, point);
+
       setRemoteAircrafts((prev) => {
         const old = prev.find((a) => a.id === aircraftId);
         const next: AirCraft = {
@@ -313,15 +401,9 @@ export default function ExercisePanel({
           : [...prev, next];
       });
     }, setWsConnected);
+
     return () => {
-      if (session.current && activeIdRef.current)
-        exerciseService.publish({
-          type: "STOP",
-          sessionId: session.current,
-          exerciseId: activeIdRef.current,
-        });
-      session.current = null;
-      hostRef.current = false;
+      endSession(); // báo STOP (nếu đang phát) + tắt tiếng
       remoteSession.current = null;
       received.current.clear();
       setRemoteAircrafts([]);
@@ -329,7 +411,8 @@ export default function ExercisePanel({
       setWsConnected(false);
       void exerciseService.disconnect();
     };
-  }, [isExerciseMode, stopPlayback]);
+  }, [isExerciseMode, stopPlayback, endSession]);
+
   useEffect(() => {
     if (!recordingId) return;
     const id = setInterval(() => setRecElapsed(getRecordingElapsed()), 250);
@@ -427,7 +510,10 @@ export default function ExercisePanel({
   };
 
   const openList = () => {
-    if (isRecording || hostRef.current || following) return;
+    if (isRecording || following) return;
+
+    // Đang phát thì báo STOP cho máy nhận và tắt tiếng máy mình
+    endSession();
     setFollowing(false);
 
     playbackRef.current?.stop();
@@ -688,14 +774,14 @@ export default function ExercisePanel({
 
       onStateChange: (state) => {
         setPlaybackState(state);
-        if (
-          !hostRef.current ||
-          !session.current ||
-          !activeId ||
-          !exerciseService.isConnected()
-        )
-          return;
+
+        // Chỉ xử lý khi máy này đang là máy phát
+        if (!hostRef.current || !session.current || !activeId) return;
         if (state.status !== "playing" && state.status !== "completed") return;
+
+        // WebSocket chưa kết nối thì vẫn đọc local, chỉ bỏ qua phần gửi
+        const canPublish = exerciseService.isConnected();
+
         for (const entry of playbackEntries) {
           const { points, ...aircraft } = entry.aircraft;
           const elapsed = state.elapsedTime - (entry.startOffset ?? 0);
@@ -704,6 +790,15 @@ export default function ExercisePanel({
             points.length - 1,
             Math.floor(elapsed / PLAYBACK_SEGMENT_DURATION),
           );
+
+          // Máy phát tự đọc điểm mới nhất vừa tới của máy bay này
+          if (reached > (spoken.current.get(aircraft.id) ?? -1)) {
+            spoken.current.set(aircraft.id, reached);
+            announcePoint(aircraft, points[reached]);
+          }
+
+          if (!canPublish) continue;
+
           for (
             let i = (sent.current.get(aircraft.id) ?? -1) + 1;
             i <= reached;
@@ -903,6 +998,8 @@ export default function ExercisePanel({
     if (!activeId) return false;
     session.current = createExerciseId();
     sent.current.clear();
+    spoken.current.clear(); // phiên mới thì đọc lại từ đầu
+    speechService.stop(); // bỏ tiếng của lần phát trước (replay)
     hostRef.current = true;
     exerciseService.publish({
       type: "START",
@@ -924,15 +1021,10 @@ export default function ExercisePanel({
   };
   const handleStop = () => {
     if (following) return;
-    if (session.current && activeId)
-      exerciseService.publish({
-        type: "STOP",
-        sessionId: session.current,
-        exerciseId: activeId,
-      });
-    session.current = null;
-    hostRef.current = false;
-    sent.current.clear();
+
+    // Báo STOP cho máy nhận, tắt tiếng máy mình, reset trạng thái phiên
+    endSession();
+
     playbackRef.current?.stop();
     stopPlayback();
     if (mapRef.current) {
@@ -947,6 +1039,7 @@ export default function ExercisePanel({
   const handleChangeSpeed = (speed: number) => {
     if (!following && !isRecording) playbackRef.current?.setSpeed(speed);
   };
+
   const content = (
     <>
       {/* ======================================

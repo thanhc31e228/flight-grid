@@ -80,7 +80,6 @@ export function registerWaypointHoverEvents(map: MapLibreMap) {
     () => speechService.stop(),
     500,
   );
-
   const HOVER_LAYERS = [
     "aircraft-playback-layer",
     "playback-points-layer",
