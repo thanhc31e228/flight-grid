@@ -1,5 +1,6 @@
 import { usePlaceContext } from "../../context/PlaceContext";
 import type { Place } from "../../features/places/place.types";
+import { X } from "lucide-react";
 
 type Props = {
   place: Place | null;
@@ -7,15 +8,16 @@ type Props = {
 
 function formatCoordinate(value?: number) {
   if (value == null || !Number.isFinite(value)) return null;
+
   return value.toFixed(6);
 }
 
 function Row({ label, value }: { label: string; value?: string | null }) {
   return (
-    <div className="flex items-center justify-between gap-3 text-xs">
+    <div className="flex items-start justify-between gap-2 text-[11px] leading-4">
       <span className="shrink-0 text-gray-500">{label}</span>
 
-      <span className="min-w-0 break-words text-right font-medium tabular-nums text-gray-900">
+      <span className="min-w-0 whitespace-normal break-words text-right font-medium text-gray-800">
         {value || "—"}
       </span>
     </div>
@@ -28,10 +30,10 @@ export default function PlaceInfoPanel({ place }: Props) {
   if (!place) return null;
 
   return (
-    <div className="pointer-events-auto w-56 select-none rounded-md border border-gray-300 bg-white shadow-sm">
+    <div className="pointer-events-auto w-52 select-none rounded border border-gray-300 bg-white shadow-sm">
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-3 py-2">
-        <h3 className="min-w-0 truncate text-sm font-semibold text-gray-900">
+      <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-2 py-1">
+        <h3 className="min-w-0 break-words text-xs font-semibold text-gray-900">
           {place.name || place.id}
         </h3>
 
@@ -40,25 +42,22 @@ export default function PlaceInfoPanel({ place }: Props) {
           title="Đóng"
           aria-label="Đóng"
           onClick={() => setPlaceSelected(null)}
-          className="shrink-0 rounded p-1 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900"
+          className="shrink-0 rounded p-0.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900"
         >
-          <svg
-            viewBox="0 0 20 20"
-            className="h-3.5 w-3.5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-          >
-            <path d="M5 5l10 10M15 5L5 15" />
-          </svg>
+          <X size={13} />
         </button>
       </div>
 
       {/* Information */}
-      <div className="space-y-2 px-3 py-3">
-        <Row label="Điện thoại" value={place.phone} />
+      <div className="space-y-0.5 px-2 py-1.5">
+        <Row label="Địa điểm" value={place.locationName} />
+
+        <Row label="Chỉ huy" value={place.commander} />
+
+        <Row label="SĐT" value={place.phone} />
+
         <Row label="Vĩ độ" value={formatCoordinate(place.lat)} />
+
         <Row label="Kinh độ" value={formatCoordinate(place.lng)} />
       </div>
     </div>

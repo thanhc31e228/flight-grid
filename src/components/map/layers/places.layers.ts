@@ -253,6 +253,8 @@ export function addPlacesLayers(
       phone: feature.properties.phone,
       lng,
       lat,
+      locationName: feature.properties.locationName,
+      commander: feature.properties.commander,
     };
 
     onPlaceClick?.(place);

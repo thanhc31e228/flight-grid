@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { Place, CreatePlaceRequest } from "../features/places/place.types";
+import type {
+  Place,
+  CreatePlaceRequest,
+  UpdatePlaceRequest,
+} from "../features/places/place.types";
 
 import { useUser } from "../context/UserContext";
 import { placeService } from "../services/places/place.service";
@@ -9,6 +13,7 @@ export function usePlaces() {
   const { user } = useUser();
 
   const userId = user?.userId;
+
   const [showPlace, setShowPlace] = useState(true);
 
   const [places, setPlaces] = useState<Place[]>([]);
@@ -31,9 +36,12 @@ export function usePlaces() {
     setSelectedPlaceId(place?.id ?? null);
   }, []);
 
+  // ==================== LAYER VISIBILITY ====================
+
   const togglePlace = useCallback(() => {
     setShowPlace((prev) => !prev);
   }, []);
+
   // ==================== LOAD ====================
 
   const loadPlaces = useCallback(async () => {
@@ -49,7 +57,7 @@ export function usePlaces() {
 
       if (version !== requestVersion.current) return;
 
-      setPlaces(result);
+      setPlaces([...result].sort((a, b) => a.name.localeCompare(b.name, "vi")));
 
       setSelectedPlaceId((currentId) => {
         if (
@@ -119,6 +127,36 @@ export function usePlaces() {
     [userId, loadPlaces],
   );
 
+  // ==================== UPDATE PLACE ====================
+
+  const updatePlace = useCallback(
+    async (id: string, data: UpdatePlaceRequest): Promise<Place> => {
+      if (!userId) {
+        throw new Error("Bạn chưa đăng nhập");
+      }
+
+      if (!id) {
+        throw new Error("ID địa điểm không hợp lệ");
+      }
+
+      // Gọi API cập nhật địa điểm
+      const updatedPlace = await placeService.updatePlace(id, data);
+
+      // Cập nhật trực tiếp vào state
+      setPlaces((previous) =>
+        previous
+          .map((place) => (place.id === id ? updatedPlace : place))
+          .sort((a, b) => a.name.localeCompare(b.name, "vi")),
+      );
+
+      // Đồng bộ lại dữ liệu từ server
+      void loadPlaces();
+
+      return updatedPlace;
+    },
+    [userId, loadPlaces],
+  );
+
   // ==================== DELETE PLACE ====================
 
   const removePlace = useCallback(
@@ -146,6 +184,9 @@ export function usePlaces() {
     },
     [places],
   );
+
+  // ==================== RETURN ====================
+
   return {
     places,
     placeSelected,
@@ -154,7 +195,9 @@ export function usePlaces() {
     setPlaceSelected,
     setSelectedPlaceId,
 
+    // CRUD
     addPlace,
+    updatePlace,
     removePlace,
     getPlaceById,
     loadPlaces,
@@ -164,6 +207,7 @@ export function usePlaces() {
     setShowPlace,
     togglePlace,
 
+    // Request state
     isLoading,
     error,
   };

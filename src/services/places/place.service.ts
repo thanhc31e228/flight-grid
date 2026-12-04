@@ -1,4 +1,8 @@
-import { CreatePlaceRequest, Place } from "../../features/places/place.types";
+import {
+  CreatePlaceRequest,
+  UpdatePlaceRequest,
+  Place,
+} from "../../features/places/place.types";
 
 class PlaceService {
   private readonly baseApi = process.env.REACT_APP_BASE_URL_BACKEND;
@@ -64,6 +68,15 @@ class PlaceService {
   addPlace(data: CreatePlaceRequest): Promise<Place> {
     return this.request<Place>("", {
       method: "POST",
+      body: JSON.stringify(data),
+    });
+  }
+
+  // ==================== UPDATE ====================
+
+  updatePlace(id: string, data: UpdatePlaceRequest): Promise<Place> {
+    return this.request<Place>(`/${encodeURIComponent(id)}`, {
+      method: "PUT",
       body: JSON.stringify(data),
     });
   }

@@ -1,6 +1,11 @@
 import { useState } from "react";
-import { MapPin, Trash2, Plus } from "lucide-react";
-import { Place } from "../../features/places/place.types";
+import { MapPin, Trash2, Plus, Pencil, Save, X } from "lucide-react";
+
+import type {
+  Place,
+  CreatePlaceRequest,
+} from "../../features/places/place.types";
+
 import { usePlaceContext } from "../../context/PlaceContext";
 
 const labelClass = "block text-xs font-medium text-gray-700";
@@ -14,6 +19,14 @@ const fieldClass = `
 
 const focusRing =
   "focus:outline-none focus-visible:ring-1 focus-visible:ring-gray-500";
+
+const actionClass = `
+  flex h-7 w-7 shrink-0 items-center justify-center
+  rounded text-gray-500
+  hover:bg-gray-200 hover:text-gray-900
+  disabled:cursor-not-allowed disabled:opacity-40
+  ${focusRing}
+`;
 
 // "21.363411, 106.265561" -> { lat, lng }
 function parseCoords(input: string) {
@@ -40,17 +53,71 @@ type Props = {
 
 export default function PlaceSettings({ onFocus }: Props) {
   const [name, setName] = useState("");
+  const [locationName, setLocationName] = useState("");
+  const [commander, setCommander] = useState("");
   const [coords, setCoords] = useState("");
   const [phone, setPhone] = useState("");
+
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  const { places, addPlace, removePlace } = usePlaceContext();
+  // null: thêm mới
+  // string: chỉnh sửa địa điểm có id tương ứng
+  const [editingId, setEditingId] = useState<string | null>(null);
 
-  const handleAdd = () => {
+  const isEditing = editingId !== null;
+
+  const { places, addPlace, updatePlace, removePlace } = usePlaceContext();
+
+  // ==================== RESET FORM ====================
+
+  const resetForm = () => {
+    setName("");
+    setLocationName("");
+    setCommander("");
+    setCoords("");
+    setPhone("");
+    setEditingId(null);
+    setError("");
+    setNotice("");
+  };
+
+  // ==================== EDIT ====================
+
+  const handleEdit = (place: Place) => {
+    if (saving) return;
+
+    setEditingId(place.id);
+
+    setName(place.name ?? "");
+    setLocationName(place.locationName ?? "");
+    setCommander(place.commander ?? "");
+    setPhone(place.phone ?? "");
+
+    setCoords(`${place.lat}, ${place.lng}`);
+
+    setError("");
+    setNotice("");
+  };
+
+  // ==================== ADD / UPDATE ====================
+
+  const handleSubmit = async () => {
+    if (saving) return;
+
+    setError("");
+    setNotice("");
+
     const parsed = parseCoords(coords);
 
     if (!name.trim()) {
-      setError("Chưa nhập tên địa điểm");
+      setError("Chưa nhập tên hiển thị");
+      return;
+    }
+
+    if (!locationName.trim()) {
+      setError("Chưa nhập tên vị trí");
       return;
     }
 
@@ -59,44 +126,139 @@ export default function PlaceSettings({ onFocus }: Props) {
       return;
     }
 
-    addPlace({
+    const data: CreatePlaceRequest = {
       name: name.trim(),
+      locationName: locationName.trim(),
+      commander: commander.trim(),
       phone: phone.trim(),
       ...parsed,
-    });
+    };
 
-    setName("");
-    setCoords("");
-    setPhone("");
+    setSaving(true);
+
+    try {
+      if (editingId !== null) {
+        // Cập nhật, giữ nguyên ID
+        await updatePlace(editingId, data);
+
+        resetForm();
+        setNotice("Cập nhật địa điểm thành công!");
+      } else {
+        // Tạo mới
+        await addPlace(data);
+
+        resetForm();
+        setNotice("Thêm địa điểm thành công!");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể lưu địa điểm");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // ==================== DELETE ====================
+
+  const handleDelete = async (place: Place) => {
+    if (saving) return;
+
+    if (!window.confirm(`Xóa địa điểm "${place.name}"?`)) {
+      return;
+    }
+
     setError("");
+    setNotice("");
+    setSaving(true);
+
+    try {
+      await removePlace(place.id);
+
+      // Nếu đang sửa địa điểm vừa xóa thì reset form
+      if (editingId === place.id) {
+        resetForm();
+      }
+
+      setNotice("Đã xóa địa điểm!");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể xóa địa điểm");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <div className="grid w-full max-w-5xl gap-3 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start">
-      {/* Form thêm địa điểm */}
+    <div className="grid w-full max-w-6xl gap-3 lg:grid-cols-[250px_minmax(0,1fr)] lg:items-start">
+      {/* ==========================================
+          FORM THÊM / CHỈNH SỬA ĐỊA ĐIỂM
+      ========================================== */}
+
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          handleAdd();
+          void handleSubmit();
         }}
         className="rounded-md border border-gray-200 bg-white"
       >
-        <header className="border-b border-gray-200 px-3 py-2.5">
-          <h3 className="text-sm font-semibold text-gray-800">Thêm địa điểm</h3>
+        <header className="flex items-center justify-between gap-2 border-b border-gray-200 px-3 py-2.5">
+          <h3 className="text-sm font-semibold text-gray-800">
+            {isEditing ? "Chỉnh sửa địa điểm" : "Thêm địa điểm"}
+          </h3>
+
+          {isEditing && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={resetForm}
+              title="Hủy chỉnh sửa"
+              className={actionClass}
+            >
+              <X size={15} />
+            </button>
+          )}
         </header>
 
-        <div className="space-y-3 p-3">
-          {/* Tên địa điểm */}
+        <fieldset disabled={saving} className="space-y-3 p-3">
+          {/* Tên hiển thị */}
           <div>
             <label htmlFor="place-name" className={labelClass}>
-              Tên địa điểm
+              Tên hiển thị
             </label>
 
             <input
               id="place-name"
-              placeholder="VD: BCHQS"
+              placeholder="Nhập tên viết tắt"
               value={name}
               onChange={(e) => setName(e.target.value)}
+              className={fieldClass}
+            />
+          </div>
+
+          {/* Tên địa điểm đầy đủ */}
+          <div>
+            <label htmlFor="place-location-name" className={labelClass}>
+              Vị trí
+            </label>
+
+            <input
+              id="place-location-name"
+              placeholder="Vị trí"
+              value={locationName}
+              onChange={(e) => setLocationName(e.target.value)}
+              className={fieldClass}
+            />
+          </div>
+
+          {/* Người chỉ huy */}
+          <div>
+            <label htmlFor="place-commander" className={labelClass}>
+              Người chỉ huy
+            </label>
+
+            <input
+              id="place-commander"
+              placeholder="Nhập họ và tên"
+              value={commander}
+              onChange={(e) => setCommander(e.target.value)}
               className={fieldClass}
             />
           </div>
@@ -139,22 +301,58 @@ export default function PlaceSettings({ onFocus }: Props) {
             </p>
           )}
 
-          {/* Nút thêm */}
+          {/* Thông báo thành công */}
+          {notice && (
+            <p role="status" className="text-xs text-green-600">
+              {notice}
+            </p>
+          )}
+
+          {/* Nút thêm / cập nhật */}
           <button
             type="submit"
+            disabled={saving}
             className={`
               flex h-8 w-full items-center justify-center gap-1.5
               rounded bg-gray-800 px-3 text-xs font-medium
-              text-white hover:bg-gray-700 ${focusRing}
+              text-white hover:bg-gray-700
+              disabled:cursor-not-allowed disabled:opacity-50
+              ${focusRing}
             `}
           >
-            <Plus size={14} />
-            Thêm địa điểm
+            {isEditing ? <Save size={14} /> : <Plus size={14} />}
+
+            {saving
+              ? "Đang lưu..."
+              : isEditing
+                ? "Lưu cập nhật"
+                : "Thêm địa điểm"}
           </button>
-        </div>
+
+          {/* Hủy chỉnh sửa */}
+          {isEditing && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={resetForm}
+              className={`
+                flex h-8 w-full items-center justify-center gap-1.5
+                rounded border border-gray-300 bg-white
+                text-xs text-gray-600 hover:bg-gray-50
+                ${focusRing}
+              `}
+            >
+              <X size={14} />
+              Hủy chỉnh sửa
+            </button>
+          )}
+        </fieldset>
       </form>
 
-      {/* Danh sách địa điểm */}
+      {/* ==========================================
+          DANH SÁCH ĐỊA ĐIỂM
+      ========================================== */}
+
       <section className="min-w-0 overflow-hidden rounded-md border border-gray-200 bg-white">
         <header className="flex items-center justify-between gap-2 border-b border-gray-200 px-3 py-2.5">
           <h3 className="text-sm font-semibold text-gray-800">
@@ -173,14 +371,17 @@ export default function PlaceSettings({ onFocus }: Props) {
             <p className="text-xs text-gray-500">Chưa có địa điểm nào</p>
           </div>
         ) : (
-          <div className="max-h-[420px] overflow-auto">
+          <div className="max-h-[480px] overflow-auto">
             <table className="w-full whitespace-nowrap text-left text-xs">
-              {/* Tiêu đề bảng */}
               <thead className="sticky top-0 z-10 bg-gray-50 text-gray-500">
                 <tr className="border-b border-gray-200">
                   <th className="w-10 px-3 py-2 font-medium">STT</th>
 
-                  <th className="px-3 py-2 font-medium">Tên địa điểm</th>
+                  <th className="px-3 py-2 font-medium">Tên hiển thị</th>
+
+                  <th className="px-3 py-2 font-medium">Vị trí</th>
+
+                  <th className="px-3 py-2 font-medium">Người chỉ huy</th>
 
                   <th className="px-3 py-2 font-medium">Tọa độ</th>
 
@@ -192,14 +393,18 @@ export default function PlaceSettings({ onFocus }: Props) {
                 </tr>
               </thead>
 
-              {/* Nội dung bảng */}
               <tbody className="divide-y divide-gray-100">
                 {places.map((loc, index) => (
-                  <tr key={loc.id} className="text-gray-700 hover:bg-gray-50">
+                  <tr
+                    key={loc.id}
+                    className={`text-gray-700 ${
+                      editingId === loc.id ? "bg-blue-50" : "hover:bg-gray-50"
+                    }`}
+                  >
                     {/* STT */}
                     <td className="px-3 py-2 text-gray-400">{index + 1}</td>
 
-                    {/* Tên địa điểm */}
+                    {/* Tên hiển thị */}
                     <td className="px-3 py-2">
                       <button
                         type="button"
@@ -209,6 +414,22 @@ export default function PlaceSettings({ onFocus }: Props) {
                       >
                         {loc.name}
                       </button>
+                    </td>
+
+                    {/* Tên địa điểm */}
+                    <td
+                      className="min-w-[180px] max-w-[250px] whitespace-normal break-words px-3 py-2 leading-relaxed"
+                      title={loc.locationName}
+                    >
+                      {loc.locationName || "—"}
+                    </td>
+
+                    {/* Người chỉ huy */}
+                    <td
+                      className="max-w-[140px] truncate px-3 py-2"
+                      title={loc.commander}
+                    >
+                      {loc.commander || "—"}
                     </td>
 
                     {/* Tọa độ */}
@@ -229,27 +450,37 @@ export default function PlaceSettings({ onFocus }: Props) {
                           onClick={() => onFocus(loc)}
                           title="Di chuyển đến địa điểm"
                           aria-label={`Di chuyển đến ${loc.name}`}
-                          className={`
-                            flex h-7 w-7 items-center justify-center
-                            rounded text-gray-500
-                            hover:bg-gray-200 hover:text-gray-900
-                            ${focusRing}
-                          `}
+                          className={actionClass}
                         >
                           <MapPin size={15} />
+                        </button>
+
+                        {/* Chỉnh sửa */}
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => handleEdit(loc)}
+                          title="Chỉnh sửa địa điểm"
+                          aria-label={`Chỉnh sửa ${loc.name}`}
+                          className={`${actionClass} ${
+                            editingId === loc.id
+                              ? "bg-blue-100 text-blue-700"
+                              : ""
+                          }`}
+                        >
+                          <Pencil size={15} />
                         </button>
 
                         {/* Xóa địa điểm */}
                         <button
                           type="button"
-                          onClick={() => removePlace(loc.id)}
+                          disabled={saving}
+                          onClick={() => void handleDelete(loc)}
                           title="Xóa địa điểm"
                           aria-label={`Xóa ${loc.name}`}
                           className={`
-                            flex h-7 w-7 items-center justify-center
-                            rounded text-gray-500
+                            ${actionClass}
                             hover:bg-red-50 hover:text-red-600
-                            ${focusRing}
                           `}
                         >
                           <Trash2 size={15} />

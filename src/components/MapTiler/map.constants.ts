@@ -31,6 +31,8 @@ export const DEFAULT_PLACES: Place[] = [
     phone: "846 632",
     lat: 21.39515,
     lng: 106.272843,
+    commander: "",
+    locationName: "",
   },
 
   {
@@ -39,6 +41,8 @@ export const DEFAULT_PLACES: Place[] = [
     phone: "123456",
     lat: 21.38627,
     lng: 106.248248,
+    commander: "",
+    locationName: "",
   },
   {
     id: "c5",
@@ -46,6 +50,8 @@ export const DEFAULT_PLACES: Place[] = [
     phone: "123456",
     lat: 21.395117,
     lng: 106.237007,
+    commander: "",
+    locationName: "",
   },
   {
     id: "c4",
@@ -53,5 +59,7 @@ export const DEFAULT_PLACES: Place[] = [
     phone: "123456",
     lat: 21.403599,
     lng: 106.271729,
+    commander: "",
+    locationName: "",
   },
 ];
