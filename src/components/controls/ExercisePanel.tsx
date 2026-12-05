@@ -259,6 +259,13 @@ export default function ExercisePanel({
   const [playbackControllerReady, setPlaybackControllerReady] = useState(false);
   const [remoteAircrafts, setRemoteAircrafts] = useState<AirCraft[]>([]);
   const remoteSession = useRef<string | null>(null);
+  const remotePausedRef = useRef(false);
+  const [remotePaused, setRemotePaused] = useState(false);
+  const pendingResume = useRef(false);
+  const setRemotePause = useCallback((paused: boolean) => {
+    remotePausedRef.current = paused;
+    setRemotePaused(paused);
+  }, []);
   const received = useRef(new Map<string, number>());
   const session = useRef<string | null>(null);
   const sent = useRef(new Map<string, number>());
@@ -347,6 +354,7 @@ export default function ExercisePanel({
     session.current = null;
     hostRef.current = false;
     pendingSnapshot.current = null;
+    pendingResume.current = false;
     clearPreview();
     sent.current.clear();
     spoken.current.clear();
@@ -403,91 +411,110 @@ export default function ExercisePanel({
   // Nhận sự kiện từ WebSocket (máy theo dõi)
   useEffect(() => {
     if (!isExerciseMode) return;
-    exerciseService.connect((event: ExerciseEvent) => {
-      // Máy đang phát hoặc đang ghi thì bỏ qua sự kiện từ máy khác
-      if (hostRef.current || recordingRef.current) return;
-      const key = `${event.senderId}:${event.sessionId}`;
+    exerciseService.connect(
+      (event: ExerciseEvent) => {
+        // Máy đang phát hoặc đang ghi thì bỏ qua sự kiện từ máy khác
+        if (hostRef.current || recordingRef.current) return;
+        const key = `${event.senderId}:${event.sessionId}`;
 
-      if (event.type === "STOP") {
-        if (remoteSession.current !== key) return;
-        remoteSession.current = null;
-        received.current.clear();
-        speechService.stop(); // Máy phát dừng thì máy nhận cũng tắt tiếng
-        setRemoteAircrafts([]);
-        setFollowing(false);
-        return;
-      }
+        if (event.type === "STOP") {
+          if (remoteSession.current !== key) return;
+          remoteSession.current = null;
+          setRemotePause(false);
+          received.current.clear();
+          speechService.stop(); // Máy phát dừng thì máy nhận cũng tắt tiếng
+          setRemoteAircrafts([]);
+          setFollowing(false);
+          return;
+        }
 
-      if (event.type === "START" || remoteSession.current !== key) {
-        remoteSession.current = key;
-        received.current.clear();
-        speechService.stop(); // Phiên mới thì bỏ tiếng của phiên cũ
-        setRemoteAircrafts([]);
-        setFollowing(true);
-        setActiveId(null);
-        setView("list");
-        stopPlayback();
-      }
+        // PAUSE/RESUME chi ap dung cho phien dang theo doi.
+        // Khong xoa duong bay va khong reset lich su point.
+        if (event.type === "PAUSE" || event.type === "RESUME") {
+          if (remoteSession.current !== key) return;
+          const paused = event.type === "PAUSE";
+          setRemotePause(paused);
+          if (paused) speechService.stop();
+          return;
+        }
 
-      if (event.type !== "POINT") return;
+        if (event.type === "START" || remoteSession.current !== key) {
+          remoteSession.current = key;
+          setRemotePause(false);
+          received.current.clear();
+          speechService.stop(); // Phiên mới thì bỏ tiếng của phiên cũ
+          setRemoteAircrafts([]);
+          setFollowing(true);
+          setActiveId(null);
+          setView("list");
+          stopPlayback();
+        }
 
-      const { aircraft, aircraftId, point, pointIndex, elapsedMs } = event;
+        if (event.type !== "POINT" || remotePausedRef.current) return;
 
-      if (!aircraft || !aircraftId || !point || pointIndex == null) {
-        return;
-      }
+        const { aircraft, aircraftId, point, pointIndex, elapsedMs } = event;
 
-      if (pointIndex <= (received.current.get(aircraftId) ?? -1)) {
-        return;
-      }
+        if (!aircraft || !aircraftId || !point || pointIndex == null) {
+          return;
+        }
 
-      received.current.set(aircraftId, pointIndex);
+        if (pointIndex <= (received.current.get(aircraftId) ?? -1)) {
+          return;
+        }
 
-      // POINT thong thuong chi co metadata. POINT dong bo co prefix points.
-      // Khong doc lai cac diem da qua khi may phat tiep tuc sau khi tua.
-      const snapshotPoints = (aircraft as Partial<AirCraft>).points;
-      const isSnapshot =
-        Array.isArray(snapshotPoints) &&
-        snapshotPoints.length > 0 &&
-        snapshotPoints.length === pointIndex + 1;
+        received.current.set(aircraftId, pointIndex);
 
-      if (!isSnapshot) {
-        announcePoint(
-          { ...aircraft, id: aircraftId },
-          point,
-          pointIndex,
-          elapsedMs ?? 0,
-        );
-      }
+        // POINT thong thuong chi co metadata. POINT dong bo co prefix points.
+        // Khong doc lai cac diem da qua khi may phat tiep tuc sau khi tua.
+        const snapshotPoints = (aircraft as Partial<AirCraft>).points;
+        const isSnapshot =
+          Array.isArray(snapshotPoints) &&
+          snapshotPoints.length > 0 &&
+          snapshotPoints.length === pointIndex + 1;
 
-      // Vẫn vẽ tất cả các point trên bản đồ
-      setRemoteAircrafts((prev) => {
-        const old = prev.find((a) => a.id === aircraftId);
+        if (!isSnapshot) {
+          announcePoint(
+            { ...aircraft, id: aircraftId },
+            point,
+            pointIndex,
+            elapsedMs ?? 0,
+          );
+        }
 
-        const next: AirCraft = {
-          ...aircraft,
-          id: aircraftId,
-          points: isSnapshot
-            ? snapshotPoints!.map((p) => ({ ...p }))
-            : [...(old?.points ?? []), point],
-        };
+        // Vẫn vẽ tất cả các point trên bản đồ
+        setRemoteAircrafts((prev) => {
+          const old = prev.find((a) => a.id === aircraftId);
 
-        return old
-          ? prev.map((a) => (a.id === aircraftId ? next : a))
-          : [...prev, next];
-      });
-    }, setWsConnected);
+          const next: AirCraft = {
+            ...aircraft,
+            id: aircraftId,
+            points: isSnapshot
+              ? snapshotPoints!.map((p) => ({ ...p }))
+              : [...(old?.points ?? []), point],
+          };
+
+          return old
+            ? prev.map((a) => (a.id === aircraftId ? next : a))
+            : [...prev, next];
+        });
+      },
+      (connected) => {
+        setWsConnected(connected);
+        if (!connected) speechService.stop();
+      },
+    );
 
     return () => {
       endSession(); // báo STOP (nếu đang phát) + tắt tiếng
       remoteSession.current = null;
+      setRemotePause(false);
       received.current.clear();
       setRemoteAircrafts([]);
       setFollowing(false);
       setWsConnected(false);
       void exerciseService.disconnect();
     };
-  }, [isExerciseMode, stopPlayback, endSession]);
+  }, [isExerciseMode, stopPlayback, endSession, setRemotePause]);
 
   useEffect(() => {
     if (!recordingId) return;
@@ -919,8 +946,19 @@ export default function ExercisePanel({
           return;
         }
 
-        const canPublish =
+        let canPublish =
           exerciseService.isConnected() && flushPendingSnapshot();
+
+        // RESUME phai den truoc cac POINT tiep theo. Thu lai neu gui loi.
+        if (canPublish && pendingResume.current) {
+          canPublish = exerciseService.publish({
+            type: "RESUME",
+            sessionId: session.current,
+            exerciseId: activeId,
+            elapsedMs: state.elapsedTime,
+          });
+          if (canPublish) pendingResume.current = false;
+        }
 
         for (const entry of playbackEntries) {
           const { points, ...aircraft } = entry.aircraft;
@@ -1187,6 +1225,7 @@ export default function ExercisePanel({
     speechService.stop();
     hostRef.current = true;
     pendingSnapshot.current = null;
+    pendingResume.current = false;
     clearPreview();
 
     if (snapshotElapsedMs !== undefined && snapshotElapsedMs > 0) {
@@ -1258,14 +1297,39 @@ export default function ExercisePanel({
       return;
     }
 
-    if (controller.getState().status === "paused" && hostRef.current)
+    if (controller.getState().status === "paused" && hostRef.current) {
+      const sessionId = session.current;
+      // Khong doc lai cau bi cat khi Pause; giu nguyen spoken/sent.
+      if (sessionId && activeId) {
+        pendingResume.current = !exerciseService.publish({
+          type: "RESUME",
+          sessionId,
+          exerciseId: activeId,
+          elapsedMs: controller.getState().elapsedTime,
+        });
+      }
       controller.resume();
-    else if (beginSession()) controller.play();
+    } else if (beginSession()) controller.play();
   };
   const handlePause = () => {
-    if (following) return;
-    playbackRef.current?.pause();
+    const controller = playbackRef.current;
+    if (following || !controller || controller.getState().status !== "playing")
+      return;
+    controller.pause();
     speechService.stop();
+    pendingResume.current = false;
+    if (hostRef.current && session.current && activeId) {
+      const published = exerciseService.publish({
+        type: "PAUSE",
+        sessionId: session.current,
+        exerciseId: activeId,
+        elapsedMs: controller.getState().elapsedTime,
+      });
+      if (!published)
+        console.warn(
+          "[EXERCISE PAUSE] Chua gui duoc lenh tam dung den may nhan.",
+        );
+    }
   };
   const handleStop = () => {
     if (following) return;
@@ -1468,9 +1532,11 @@ export default function ExercisePanel({
       className="pointer-events-auto absolute bottom-6 left-1/2 z-[1000] max-w-[calc(100%_-_24px)] -translate-x-1/2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs shadow-md"
     >
       <div className="flex items-center gap-2 whitespace-nowrap">
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+        <span
+          className={`h-1.5 w-1.5 rounded-full ${remotePaused ? "bg-amber-500" : "bg-emerald-500"}`}
+        />
         <span className="font-medium text-slate-700">
-          Đang theo dõi bài tập
+          {remotePaused ? "Bài tập đang tạm dừng" : "Đang theo dõi bài tập"}
         </span>
         <span className="text-slate-500">{remoteAircrafts.length} tốp</span>
       </div>

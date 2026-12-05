@@ -1,7 +1,7 @@
-import { Point } from "../components/MapTiler/types/map.types";
-import { AirCraft } from "./aircraft.type";
+import type { Point } from "../components/MapTiler/types/map.types";
+import type { AirCraft } from "./aircraft.type";
 
-export type ExerciseEventType = "START" | "POINT" | "STOP";
+export type ExerciseEventType = "START" | "POINT" | "STOP" | "PAUSE" | "RESUME";
 
 export type ExerciseEvent = {
   type: ExerciseEventType;
@@ -11,8 +11,9 @@ export type ExerciseEvent = {
   timestamp: number;
 
   aircraftId?: string;
-  aircraft?: Omit<AirCraft, "points">;
+  // POINT thuong: metadata. POINT dong bo sau tua: them prefix points.
+  aircraft?: Omit<AirCraft, "points"> & { points?: Point[] };
   point?: Point;
-  elapsedMs?: number; // ms kể từ lúc chạy bài tập
+  elapsedMs?: number;
   pointIndex?: number;
 };
