@@ -4,6 +4,7 @@ import type { AircraftSide } from "./factory/aircraft.factory";
 import { useAirCraftContext } from "../../context/MakerContext";
 import { useMapContext } from "../../context/MapContext";
 import { usePick } from "../MapTiler/utils/pick.store";
+import { useActiveAircrafts } from "../../hooks/useActiveAircrafts";
 
 const SIDE_LABEL: Record<AircraftSide, string> = {
   friendly: "ta",
@@ -44,7 +45,7 @@ type Props = {
 
 export default function NewAircraftForm({ side, onBack }: Props) {
   const { addAircraft, setAircraftSelected, getAircraftById } =
-    useAirCraftContext();
+    useActiveAircrafts();
 
   const { gridSelected } = useMapContext();
 
