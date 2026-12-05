@@ -9,6 +9,8 @@ import CenterSettings from "./CenterSettings";
 import SettingsHeader from "./SettingsHeader";
 import SettingsSidebar from "./SettingsSidebar";
 
+import UserManagementPage from "../pages/UserManagementPage";
+
 import { useUser } from "../../context/UserContext";
 
 type Props = {
@@ -20,6 +22,8 @@ export default function SettingsPage({ onFocusLocation, onBack }: Props) {
   const [activeMenu, setActiveMenu] = useState<SettingsMenu>("coordinates");
 
   const { user, clearUser } = useUser();
+
+  const isAdmin = user?.roles?.includes("admin") ?? false;
 
   const handleLogout = () => {
     const confirmed = window.confirm("Bạn có chắc chắn muốn đăng xuất không?");
@@ -45,6 +49,13 @@ export default function SettingsPage({ onFocusLocation, onBack }: Props) {
       case "center":
         return <CenterSettings />;
 
+      case "users":
+        return isAdmin ? (
+          <UserManagementPage embedded />
+        ) : (
+          <CoordinateSettings />
+        );
+
       default:
         return null;
     }
@@ -59,6 +70,23 @@ export default function SettingsPage({ onFocusLocation, onBack }: Props) {
         <div className="flex shrink-0 flex-col border-r border-gray-200 bg-white">
           <div className="min-h-0 flex-1 overflow-y-auto">
             <SettingsSidebar activeMenu={activeMenu} onSelect={setActiveMenu} />
+
+            {/* Menu quản lý tài khoản - chỉ admin */}
+            {isAdmin && (
+              <div className="px-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveMenu("users")}
+                  className={`w-full rounded-md px-4 py-2.5 text-left text-sm transition-colors ${
+                    activeMenu === "users"
+                      ? "bg-gray-200 font-medium text-gray-900"
+                      : "text-gray-600 hover:bg-gray-100"
+                  }`}
+                >
+                  Quản lý tài khoản
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Thông tin tài khoản */}
@@ -68,6 +96,10 @@ export default function SettingsPage({ onFocusLocation, onBack }: Props) {
 
               <p className="mt-1 text-sm font-semibold text-gray-800">
                 {user?.username}
+              </p>
+
+              <p className="mt-1 text-xs text-gray-500">
+                {isAdmin ? "Quản trị viên" : "Người dùng"}
               </p>
             </div>
 

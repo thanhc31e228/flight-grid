@@ -1,5 +1,8 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
+
 import { jwtDecode } from "jwt-decode";
+
+import type { User, UserRole } from "../types/auth.type";
 
 interface JwtPayload {
   userId: number;
@@ -7,11 +10,6 @@ interface JwtPayload {
   role: string[];
   iat: number;
   exp: number;
-}
-
-interface User {
-  userId: number;
-  username: string;
 }
 
 interface UserContextType {
@@ -31,16 +29,26 @@ const getUserFromToken = (): User | null => {
     const decoded = jwtDecode<JwtPayload>(token);
 
     // Kiểm tra token hết hạn
-    if (decoded.exp * 1000 <= Date.now()) {
+    if (!decoded.exp || decoded.exp * 1000 <= Date.now()) {
+      return null;
+    }
+
+    if (!decoded.sub || !Number.isInteger(decoded.userId)) {
       return null;
     }
 
     return {
       userId: decoded.userId,
       username: decoded.sub,
+      roles: Array.isArray(decoded.role)
+        ? decoded.role.filter(
+            (role): role is UserRole => role === "user" || role === "admin",
+          )
+        : [],
     };
   } catch (error) {
     console.error("Decode token error:", error);
+
     return null;
   }
 };

@@ -1,4 +1,4 @@
-export type SettingsMenu = "coordinates" | "places" | "center";
+export type SettingsMenu = "coordinates" | "places" | "center" | "users";
 
 export type SettingsMenuItem = {
   id: SettingsMenu;

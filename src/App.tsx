@@ -14,6 +14,7 @@ import { speechService } from "./services/speech.service";
 import AppModeProvider from "./components/AppModeContext";
 import ExerciseProvider from "./context/ExerciseContext";
 import GridProvider from "./context/GridContext";
+import UserManagementPage from "./components/pages/UserManagementPage";
 
 function ProtectedMap() {
   const { user } = useUser();
@@ -93,7 +94,7 @@ function App() {
           <Route path="/login" element={<LoginPage />} />
 
           <Route path="/" element={<ProtectedMap />} />
-
+          <Route path="/users" element={<UserManagementPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </UserProvider>
