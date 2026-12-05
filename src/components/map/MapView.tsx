@@ -51,6 +51,8 @@ import { isCoordinates57 } from "../../utils/funcUtils";
 import { configureMapLabels } from "../settings/mapLabels";
 import { MapFocusTarget } from "../../features/map/map-focus.types";
 import { useActiveAircrafts } from "../../hooks/useActiveAircrafts";
+import { useAppMode } from "../AppModeContext";
+import { useExerciseContext } from "../../context/ExerciseContext";
 
 // ======================================
 // TYPES
@@ -106,7 +108,9 @@ export default function MapView({
   // ======================================
   // CONTEXT
   // ======================================
+  const { isExerciseMode } = useAppMode();
 
+  const { getRecordingEntries } = useExerciseContext();
   const {
     selectedAircraftId,
     aircrafts: contextAircrafts,
@@ -429,8 +433,24 @@ export default function MapView({
   // ======================================
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
-    updateWaypoints(mapRef.current, aircraftList, setAircraftSelected);
-  }, [aircraftList, setAircraftSelected, mapReady]);
+    const startOffsets = new Map<string, number>(
+      getRecordingEntries().map((entry) => [
+        entry.aircraft.id,
+        entry.startOffset,
+      ]),
+    );
+
+    updateWaypoints(mapRef.current, aircraftList, setAircraftSelected, {
+      mode: isExerciseMode ? "exercise" : "live",
+      startOffsets,
+    });
+  }, [
+    aircraftList,
+    setAircraftSelected,
+    mapReady,
+    getRecordingEntries,
+    isExerciseMode,
+  ]);
   useEffect(() => {
     const map = mapRef.current;
 
@@ -560,9 +580,21 @@ export default function MapView({
 
       // Đồng bộ dữ liệu mới nhất.
       updateGridLabels(map, gridLabelsRef.current);
+      const startOffsets = new Map<string, number>(
+        getRecordingEntries().map((entry) => [
+          entry.aircraft.id,
+          entry.startOffset,
+        ]),
+      );
 
-      updateWaypoints(map, activeAircraftsRef.current.current, (aircraft) =>
-        setAircraftSelectedRef.current(aircraft),
+      updateWaypoints(
+        map,
+        activeAircraftsRef.current.current,
+        (aircraft) => setAircraftSelectedRef.current(aircraft),
+        {
+          mode: isExerciseMode ? "exercise" : "live",
+          startOffsets,
+        },
       );
 
       // Đăng ký hover.

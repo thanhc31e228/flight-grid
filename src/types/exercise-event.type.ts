@@ -16,4 +16,6 @@ export type ExerciseEvent = {
   point?: Point;
   elapsedMs?: number;
   pointIndex?: number;
+  // Thời điểm máy bay xuất hiện kể từ lúc bắt đầu bài tập
+  startOffset?: number;
 };

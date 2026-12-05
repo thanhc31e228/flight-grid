@@ -12,6 +12,11 @@ import {
   setHover,
   syncLabelHighlight,
 } from "./index";
+import {
+  DEFAULT_TIME_OPTIONS,
+  getExercisePointTime,
+  WaypointTimeOptions,
+} from "./waypoint-time";
 
 const latestAircraftData = new Map<string, AirCraft>();
 
@@ -22,7 +27,13 @@ export function buildFirstWaypointHtml(
   aircraft: AirCraft,
   firstPoint: AirCraft["points"][number],
   direction: "left" | "right",
+  options: WaypointTimeOptions = DEFAULT_TIME_OPTIONS,
 ) {
+  const displayTime =
+    options.mode === "exercise"
+      ? getExercisePointTime(aircraft.id, 0, options)
+      : (firstPoint.appearanceTime ?? "");
+
   const color = escapeHtml(aircraft.color);
   const isRight = direction === "right";
 
@@ -79,7 +90,7 @@ export function buildFirstWaypointHtml(
     white-space:nowrap; pointer-events:auto; cursor:pointer;
     color:${color}; font-weight:700; font-size:14px;
     ${TEXT_OUTLINE}
-  ">${escapeHtml(firstPoint.appearanceTime)}</span>
+  ">${escapeHtml(displayTime)}</span>
 `;
 }
 
@@ -94,6 +105,7 @@ export function updateFirstWaypointLabels(
   map: MapLibreMap,
   aircrafts: AirCraft[],
   setAircraftSelected: (aircraftSelected: AirCraft | null) => void,
+  options: WaypointTimeOptions = DEFAULT_TIME_OPTIONS,
 ) {
   aircrafts.forEach((aircraft) => {
     latestAircraftData.set(aircraft.id, aircraft);
@@ -164,6 +176,7 @@ export function updateFirstWaypointLabels(
       aircraft,
       firstPoint,
       getAircraftLabelDirection(firstPoint.lng),
+      options,
     );
     const element = marker.getElement();
     // Chỉ rebuild DOM khi nội dung label thay đổi.

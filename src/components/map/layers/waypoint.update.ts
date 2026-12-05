@@ -7,6 +7,11 @@ import { SOURCE, type LngLat } from "./constants";
 import { updateFirstWaypointLabels } from "./first-waypoint.label";
 import { getGeoJSONSource, toFeatureCollection } from "./helpers";
 import { getPlaneRotation, getTickRotation } from "./waypoint.rotation";
+import {
+  DEFAULT_TIME_OPTIONS,
+  getExercisePointTime,
+  WaypointTimeOptions,
+} from "./waypoint-time";
 
 // Cache route-waypoint data theo map.
 const waypointDataCache = new WeakMap<MapLibreMap, string>();
@@ -81,37 +86,60 @@ function addMinutesToTime(time: string, minutes: number): string {
 function buildPointFeatures(
   aircraft: AirCraft,
   coordinates: LngLat[],
+  options: WaypointTimeOptions,
 ): Feature<Point>[] {
   const firstPointTime = aircraft.points[0]?.appearanceTime ?? "";
 
   return aircraft.points.map((point, index): Feature<Point> => {
-    // Chỉ point STT lẻ từ 3 trở đi mới hiển thị thời gian
+    // Chỉ hiển thị ở point STT 3, 5, 7...
+    // Point đầu tiên đã có Marker riêng
     const isShowTime = index >= 2 && index % 2 === 0;
 
-    // Point 3 +1 phút, point 5 +2 phút, point 7 +3 phút...
+    // Giữ nguyên dữ liệu thời gian của Live
     const appearanceTime = isShowTime
       ? addMinutesToTime(firstPointTime, index / 2)
       : "";
 
+    // Thời gian dùng riêng để hiển thị trên bản đồ
+    const displayTime = !isShowTime
+      ? ""
+      : options.mode === "exercise"
+        ? getExercisePointTime(aircraft.id, index, options)
+        : appearanceTime;
+
     return {
       type: "Feature",
+
       properties: {
         name: `${aircraft.id} - ${index + 1}`,
         id: aircraft.id,
+
         coordinateGridId:
           point.coordinateGridId ?? `${aircraft.id} - ${index + 1}`,
+
         aircraftId: aircraft.id,
+
         color: aircraft.color,
+
         isFirst: index === 0,
         isLast: index === aircraft.points.length - 1,
+
         isShowTime,
+
         aircraftCode: aircraft.aircraftCode ?? "",
         altitude: aircraft.altitude ?? "",
+
         appearanceTime,
+
+        // Label hiển thị theo chế độ
+        displayTime,
+
         tickRotate: getTickRotation(coordinates, index),
         planeRotate: getPlaneRotation(coordinates, index),
+
         speed: aircraft.speed,
       },
+
       geometry: {
         type: "Point",
         coordinates: [point.lng, point.lat],
@@ -124,16 +152,30 @@ export function updateWaypoints(
   map: MapLibreMap,
   aircrafts: AirCraft[],
   setAircraftSelected: (aircraftSelected: AirCraft | null) => void,
+  options: WaypointTimeOptions = DEFAULT_TIME_OPTIONS,
 ) {
   const pointsSource = getGeoJSONSource(map, SOURCE.points);
   const routeSource = getGeoJSONSource(map, SOURCE.route);
   const aircraftSource = getGeoJSONSource(map, SOURCE.aircraft);
 
-  if (!pointsSource || !routeSource || !aircraftSource) return;
+  if (!pointsSource || !routeSource || !aircraftSource) {
+    return;
+  }
 
-  const signature = JSON.stringify(aircrafts);
+  // Cache phải bao gồm cả mode và thời gian xuất hiện.
+  // Khi người dùng sửa startOffset thì label phải cập nhật.
+  const signature = JSON.stringify({
+    aircrafts,
+    mode: options.mode,
+    startOffsets: aircrafts.map((aircraft) => [
+      aircraft.id,
+      options.startOffsets?.get(aircraft.id) ?? 0,
+    ]),
+  });
 
-  if (waypointDataCache.get(map) === signature) return;
+  if (waypointDataCache.get(map) === signature) {
+    return;
+  }
 
   waypointDataCache.set(map, signature);
 
@@ -144,21 +186,23 @@ export function updateWaypoints(
   const routeFeatures: Feature<LineString>[] = [];
 
   aircrafts.forEach((aircraft) => {
-    // Tạo coordinates trước để tính bearing
     const coordinates = aircraft.points.map(
       (point): LngLat => [point.lng, point.lat],
     );
 
-    pointFeatures.push(...buildPointFeatures(aircraft, coordinates));
+    pointFeatures.push(...buildPointFeatures(aircraft, coordinates, options));
+
     if (coordinates.length === 0) return;
 
     aircraftFeatures.push({
       type: "Feature",
+
       properties: {
         type: "aircraft",
         name: aircraft.id,
         color: aircraft.color,
       },
+
       geometry: {
         type: "Point",
         coordinates: coordinates[coordinates.length - 1],
@@ -168,12 +212,15 @@ export function updateWaypoints(
     if (coordinates.length >= 2) {
       routeFeatures.push({
         type: "Feature",
+
         properties: {
           color: aircraft.color,
           aircraftId: aircraft.id,
         },
+
         geometry: {
           type: "LineString",
+
           coordinates: getSmoothedRoute(map, aircraft.id, coordinates),
         },
       });
@@ -181,8 +228,10 @@ export function updateWaypoints(
   });
 
   pointsSource.setData(toFeatureCollection(pointFeatures));
+
   routeSource.setData(toFeatureCollection(routeFeatures));
+
   aircraftSource.setData(toFeatureCollection(aircraftFeatures));
 
-  updateFirstWaypointLabels(map, aircrafts, setAircraftSelected);
+  updateFirstWaypointLabels(map, aircrafts, setAircraftSelected, options);
 }

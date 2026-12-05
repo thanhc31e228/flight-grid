@@ -259,6 +259,7 @@ export default function ExercisePanel({
   const [playbackControllerReady, setPlaybackControllerReady] = useState(false);
   const [remoteAircrafts, setRemoteAircrafts] = useState<AirCraft[]>([]);
   const remoteSession = useRef<string | null>(null);
+  const remoteStartOffsets = useRef(new Map<string, number>());
   const remotePausedRef = useRef(false);
   const [remotePaused, setRemotePaused] = useState(false);
   const pendingResume = useRef(false);
@@ -422,6 +423,7 @@ export default function ExercisePanel({
           remoteSession.current = null;
           setRemotePause(false);
           received.current.clear();
+          remoteStartOffsets.current.clear();
           speechService.stop(); // Máy phát dừng thì máy nhận cũng tắt tiếng
           setRemoteAircrafts([]);
           setFollowing(false);
@@ -442,6 +444,7 @@ export default function ExercisePanel({
           remoteSession.current = key;
           setRemotePause(false);
           received.current.clear();
+          remoteStartOffsets.current.clear();
           speechService.stop(); // Phiên mới thì bỏ tiếng của phiên cũ
           setRemoteAircrafts([]);
           setFollowing(true);
@@ -452,7 +455,14 @@ export default function ExercisePanel({
 
         if (event.type !== "POINT" || remotePausedRef.current) return;
 
-        const { aircraft, aircraftId, point, pointIndex, elapsedMs } = event;
+        const {
+          aircraft,
+          aircraftId,
+          point,
+          pointIndex,
+          elapsedMs,
+          startOffset,
+        } = event;
 
         if (!aircraft || !aircraftId || !point || pointIndex == null) {
           return;
@@ -461,6 +471,31 @@ export default function ExercisePanel({
         if (pointIndex <= (received.current.get(aircraftId) ?? -1)) {
           return;
         }
+
+        // Ưu tiên startOffset được gửi trực tiếp từ máy phát
+        if (
+          typeof startOffset === "number" &&
+          Number.isFinite(startOffset) &&
+          startOffset >= 0
+        ) {
+          remoteStartOffsets.current.set(aircraftId, startOffset);
+        }
+
+        // Tương thích với event cũ chưa có startOffset
+        else if (typeof elapsedMs === "number" && Number.isFinite(elapsedMs)) {
+          remoteStartOffsets.current.set(
+            aircraftId,
+            Math.max(0, elapsedMs - pointIndex * PLAYBACK_SEGMENT_DURATION),
+          );
+        }
+
+        console.debug("[REMOTE AIRCRAFT TIME]", {
+          aircraftId,
+          pointIndex,
+          elapsedMs,
+          startOffset,
+          resolvedOffset: remoteStartOffsets.current.get(aircraftId),
+        });
 
         received.current.set(aircraftId, pointIndex);
 
@@ -509,6 +544,7 @@ export default function ExercisePanel({
       remoteSession.current = null;
       setRemotePause(false);
       received.current.clear();
+      remoteStartOffsets.current.clear();
       setRemoteAircrafts([]);
       setFollowing(false);
       setWsConnected(false);
@@ -789,6 +825,7 @@ export default function ExercisePanel({
           aircraft: snapshotAircraft,
           point: aircraft.points[reached],
           pointIndex: reached,
+          startOffset,
           elapsedMs: getPointElapsedMs(reached, startOffset),
         })
       )
@@ -1009,6 +1046,9 @@ export default function ExercisePanel({
               aircraft,
               point: points[i], // giữ nguyên point gốc, không ghi đè appearanceTime
               pointIndex: i,
+
+              // Gửi trực tiếp thời gian xuất hiện
+              startOffset,
               elapsedMs: getPointElapsedMs(i, startOffset),
             });
 
@@ -1049,16 +1089,38 @@ export default function ExercisePanel({
   ]);
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !isExerciseMode || !following) return;
-    const entries: ExerciseEntry[] = remoteAircrafts.map((aircraft) => ({
-      aircraft,
-      startOffset: 0,
-      path: aircraft.points.map((p) => [p.lng, p.lat] as [number, number]),
-    }));
-    const frames = remoteAircrafts.flatMap((aircraft) => {
+
+    if (!map || !mapReady || !isExerciseMode || !following) {
+      return;
+    }
+
+    const entries: ExerciseEntry[] = remoteAircrafts.map((aircraft) => {
+      const coordinates = aircraft.points.map((p): [number, number] => [
+        p.lng,
+        p.lat,
+      ]);
+
+      return {
+        aircraft,
+
+        // Giữ nguyên thời gian xuất hiện trong bài tập
+        startOffset: remoteStartOffsets.current.get(aircraft.id) ?? 0,
+
+        // Bo cong đường bay giống máy phát
+        path:
+          coordinates.length >= 2
+            ? smoothLine(coordinates, 1.0, 24)
+            : coordinates,
+      };
+    });
+
+    const frames = entries.flatMap(({ aircraft, path }) => {
       const point = aircraft.points.at(-1);
+
       if (!point) return [];
+
       const previous = aircraft.points.at(-2);
+
       const bearing = previous
         ? (Math.atan2(
             (point.lng - previous.lng) * Math.cos((point.lat * Math.PI) / 180),
@@ -1067,26 +1129,38 @@ export default function ExercisePanel({
             180) /
           Math.PI
         : 0;
+
       return [
         {
           id: aircraft.id,
+
           color: aircraft.color ?? "red",
+
           status: "flying",
+
           visible: true,
+
           position: point,
+
           bearing,
+
           currentPointIndex: aircraft.points.length - 1,
-          trail: aircraft.points.map((p) => [p.lng, p.lat]),
+
+          // Sử dụng đường bay đã bo cong
+          trail: path,
+
           progress: 0,
         } as AircraftFrame,
       ];
     });
+
     updatePlaybackFrames(
       map,
       frames,
       buildPlaybackWaypoints(entries),
       new Map(remoteAircrafts.map((a) => [a.id, a])),
     );
+
     return () => {
       clearPlaybackAircraft(map);
       clearPlaybackTrail(map);

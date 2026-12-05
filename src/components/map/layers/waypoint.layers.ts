@@ -83,16 +83,22 @@ export function addWaypointLayers(map: MapLibreMap) {
   // Thời gian xuất hiện - chỉ hiện ở point STT lẻ (3, 5, 7...)
   map.addLayer({
     id: "points-label",
+
     type: "symbol",
+
     source: SOURCE.points,
+
     filter: ["==", ["get", "isShowTime"], true],
+
     layout: {
-      "text-field": ["get", "appearanceTime"],
+      "text-field": ["get", "displayTime"],
+
       "text-size": 8,
-      "text-offset": [0, 0.5], // Giảm khoảng cách giữa label time với
+      "text-offset": [0, 0.5],
       "text-anchor": "top",
       "text-allow-overlap": true,
     },
+
     paint: {
       "text-color": ["get", "color"],
       "text-halo-color": "#032b19",
