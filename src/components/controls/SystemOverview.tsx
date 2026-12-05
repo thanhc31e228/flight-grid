@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { useAirCraftContext } from "../../context/MakerContext";
 import { useUser } from "../../context/UserContext";
 import { aircraftService } from "../../services/aircraft/aircraft.service";
+import { useActiveAircrafts } from "../../hooks/useActiveAircrafts";
 
 export default function SystemOverview() {
-  const { aircrafts } = useAirCraftContext();
+  const { aircrafts } = useActiveAircrafts();
   const { user } = useUser();
   const [open, setOpen] = useState(true);
   const [connected, setConnected] = useState(() =>

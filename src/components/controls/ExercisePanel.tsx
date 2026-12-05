@@ -164,6 +164,18 @@ function mergeRecordedEntries(
 
   return normalizeExerciseEntries(merged);
 }
+function formatAppearanceOffset(ms: number): string {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000));
+
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+
+  if (totalSeconds === 0) {
+    return "Xuất hiện ngay khi bắt đầu";
+  }
+
+  return `Xuất hiện sau ${minutes} phút ${seconds} giây`;
+}
 function canReference(
   entries: ExerciseEntry[],
   id: string,
@@ -1544,7 +1556,13 @@ function AppearRow({
 }: AppearRowProps) {
   const rule = entry.appearAfter;
   const mode = rule ? "after" : "minute";
+  const [previewOffset, setPreviewOffset] = useState<number | null>(null);
 
+  const displayOffset = isFirst
+    ? 0
+    : rule
+      ? resolvedMs
+      : (previewOffset ?? resolvedMs);
   return (
     <fieldset
       disabled={disabled}
@@ -1553,7 +1571,7 @@ function AppearRow({
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
         <span className="shrink-0 tabular-nums text-slate-500">
-          xuất hiện {formatClock(resolvedMs)}
+          {formatAppearanceOffset(displayOffset)}
         </span>
         <button
           type="button"
@@ -1640,24 +1658,54 @@ function AppearRow({
             key={entry.startOffset ?? 0}
             type="number"
             min={0}
-            step="any"
+            step={0.5}
             defaultValue={msToMinutes(entry.startOffset ?? 0)}
+            onChange={(e) => {
+              const minutes = e.currentTarget.valueAsNumber;
+
+              if (!Number.isFinite(minutes) || minutes < 0) {
+                setPreviewOffset(null);
+                return;
+              }
+
+              // Cập nhật ngay thời gian hiển thị
+              const offset = Math.round(minutes * 60_000);
+
+              setPreviewOffset(offset);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
                 e.currentTarget.blur();
               }
             }}
-            onBlur={(e) =>
+            onBlur={(e) => {
+              const minutes = e.currentTarget.valueAsNumber;
+
+              if (!Number.isFinite(minutes) || minutes < 0) {
+                e.currentTarget.value = String(
+                  msToMinutes(entry.startOffset ?? 0),
+                );
+
+                setPreviewOffset(null);
+                return;
+              }
+
+              const offset = Math.round(minutes * 60_000);
+
+              // Lưu thời gian vào bài tập
               onChange({
-                startOffset: Math.max(
-                  0,
-                  Math.round((Number(e.target.value) || 0) * 60_000),
-                ),
+                startOffset: offset,
                 appearAfter: undefined,
-              })
-            }
-            className="w-16 rounded border border-slate-200 px-1.5 py-0.5 text-right text-xs outline-none focus:border-blue-400"
+              });
+
+              setPreviewOffset(null);
+            }}
+            className="
+    w-16 rounded border border-slate-200
+    bg-white px-1.5 py-0.5 text-right
+    text-xs outline-none focus:border-blue-400
+  "
           />
         )}
       </div>

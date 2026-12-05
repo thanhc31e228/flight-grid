@@ -283,12 +283,12 @@ export function useExerciseAircrafts() {
 
       const isFirst = aircraftsRef.current.length === 0;
 
-      const offset = isFirst ? 0 : (startOffset ?? getRecordingElapsed());
+      // Không phụ thuộc thời gian thực khi tạo bài tập
+      const offset = isFirst ? 0 : (startOffset ?? 0);
 
       if (!Number.isFinite(offset) || offset < 0) {
         return null;
       }
-
       offsetsRef.current.set(aircraft.id, offset);
 
       commitAircrafts([...aircraftsRef.current, aircraft]);
