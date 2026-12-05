@@ -1,5 +1,14 @@
 import { createPortal } from "react-dom";
 import {
+  Play,
+  Pause,
+  Square,
+  RotateCcw,
+  Plus,
+  Pencil,
+  Save,
+} from "lucide-react";
+import {
   useCallback,
   useEffect,
   useMemo,
@@ -31,7 +40,6 @@ import {
 } from "../MapTiler/playback/playback.layers";
 import { createExercisePlayback } from "../MapTiler/playback/exercise.playback";
 import {
-  formatClock,
   msToMinutes,
   PLAYBACK_SEGMENT_DURATION,
   resolveStartOffsets,
@@ -164,18 +172,6 @@ function mergeRecordedEntries(
 
   return normalizeExerciseEntries(merged);
 }
-function formatAppearanceOffset(ms: number): string {
-  const totalSeconds = Math.max(0, Math.round(ms / 1000));
-
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-
-  if (totalSeconds === 0) {
-    return "Xuất hiện ngay khi bắt đầu";
-  }
-
-  return `Xuất hiện sau ${minutes} phút ${seconds} giây`;
-}
 function canReference(
   entries: ExerciseEntry[],
   id: string,
@@ -190,6 +186,15 @@ function canReference(
       ?.appearAfter?.aircraftId;
   }
   return true;
+}
+
+function formatAppearanceOffset(ms: number): string {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000));
+  if (totalSeconds === 0) return "Xuất hiện khi bắt đầu";
+
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `Xuất hiện sau ${minutes} phút ${seconds} giây`;
 }
 
 const formatPlaybackTime = (milliseconds: number) => {
@@ -251,6 +256,7 @@ export default function ExercisePanel({
 }: ExercisePanelProps) {
   // Playback bài tập đang mở
   const playbackRef = useRef<PlaybackController | null>(null);
+  const [playbackControllerReady, setPlaybackControllerReady] = useState(false);
   const [remoteAircrafts, setRemoteAircrafts] = useState<AirCraft[]>([]);
   const remoteSession = useRef<string | null>(null);
   const received = useRef(new Map<string, number>());
@@ -260,6 +266,17 @@ export default function ExercisePanel({
   const spoken = useRef(new Map<string, number>());
   const [following, setFollowing] = useState(false);
   const hostRef = useRef(false);
+  // Tua chi xem local; dong bo lai khi nguoi dung bam Phat.
+  const previewRatioRef = useRef<number | null>(null);
+  const [isPreviewing, setIsPreviewing] = useState(false);
+  const pendingSnapshot = useRef<{
+    elapsedMs: number;
+    startSent: boolean;
+  } | null>(null);
+  const clearPreview = useCallback(() => {
+    previewRatioRef.current = null;
+    setIsPreviewing(false);
+  }, []);
 
   const [wsConnected, setWsConnected] = useState(false);
   const [playbackState, setPlaybackState] = useState<PlaybackState>({
@@ -276,7 +293,6 @@ export default function ExercisePanel({
     startRecording: enterRecording,
     stopRecording: exitRecording,
     getRecordingEntries,
-    getRecordingElapsed,
     startPlayback,
     stopPlayback,
     isPlayback,
@@ -330,10 +346,12 @@ export default function ExercisePanel({
       });
     session.current = null;
     hostRef.current = false;
+    pendingSnapshot.current = null;
+    clearPreview();
     sent.current.clear();
     spoken.current.clear();
     speechService.stop();
-  }, []);
+  }, [clearPreview]);
 
   // Mỗi lần danh sách đổi thì ghi xuống localStorage
   useEffect(() => {
@@ -378,7 +396,6 @@ export default function ExercisePanel({
   // ======================================
 
   const [recordingId, setRecordingId] = useState<string | null>(null);
-  const [recElapsed, setRecElapsed] = useState(0);
   const isRecording = recordingId !== null;
   const recordingRef = useRef(isRecording);
   recordingRef.current = isRecording;
@@ -426,13 +443,22 @@ export default function ExercisePanel({
 
       received.current.set(aircraftId, pointIndex);
 
-      // Đọc theo loại point (xuất hiện / lẻ / chẵn)
-      announcePoint(
-        { ...aircraft, id: aircraftId },
-        point,
-        pointIndex,
-        elapsedMs ?? 0,
-      );
+      // POINT thong thuong chi co metadata. POINT dong bo co prefix points.
+      // Khong doc lai cac diem da qua khi may phat tiep tuc sau khi tua.
+      const snapshotPoints = (aircraft as Partial<AirCraft>).points;
+      const isSnapshot =
+        Array.isArray(snapshotPoints) &&
+        snapshotPoints.length > 0 &&
+        snapshotPoints.length === pointIndex + 1;
+
+      if (!isSnapshot) {
+        announcePoint(
+          { ...aircraft, id: aircraftId },
+          point,
+          pointIndex,
+          elapsedMs ?? 0,
+        );
+      }
 
       // Vẫn vẽ tất cả các point trên bản đồ
       setRemoteAircrafts((prev) => {
@@ -441,7 +467,9 @@ export default function ExercisePanel({
         const next: AirCraft = {
           ...aircraft,
           id: aircraftId,
-          points: [...(old?.points ?? []), point],
+          points: isSnapshot
+            ? snapshotPoints!.map((p) => ({ ...p }))
+            : [...(old?.points ?? []), point],
         };
 
         return old
@@ -463,11 +491,6 @@ export default function ExercisePanel({
 
   useEffect(() => {
     if (!recordingId) return;
-    const id = setInterval(() => setRecElapsed(getRecordingElapsed()), 250);
-    return () => clearInterval(id);
-  }, [recordingId, getRecordingElapsed]);
-  useEffect(() => {
-    if (!recordingId) return;
     const captured = getRecordingEntries();
     updateExercise(recordingId, (ex) => ({
       ...ex,
@@ -476,7 +499,13 @@ export default function ExercisePanel({
     }));
   }, [recordingId, exerciseAircrafts, getRecordingEntries, updateExercise]);
   const startRecording = () => {
-    if (following || hostRef.current) return;
+    if (
+      following ||
+      hostRef.current ||
+      isPreviewing ||
+      playbackState.status !== "idle"
+    )
+      return;
     if (activeExercise) {
       const initialEntries = resolveStartOffsets(
         normalizeExerciseEntries(activeExercise.entries),
@@ -492,8 +521,8 @@ export default function ExercisePanel({
         clearPlaybackTrail(mapRef.current);
       }
 
-      setRecElapsed(0);
       setRecordingId(activeExercise.id);
+      setIsPlaybackPanelOpen(true);
 
       return;
     }
@@ -515,8 +544,8 @@ export default function ExercisePanel({
 
     setActiveId(exercise.id);
     setView("detail");
-    setRecElapsed(0);
     setRecordingId(exercise.id);
+    setIsPlaybackPanelOpen(true);
   };
   const stopRecording = () => {
     if (!recordingId) return;
@@ -533,11 +562,6 @@ export default function ExercisePanel({
   // THAO TÁC TRÊN BÀI TẬP
   // ======================================
 
-  const createNew = () => {
-    if (hostRef.current || following) return;
-    setActiveId(null);
-    setView("detail");
-  };
   const openExercise = (id: string) => {
     const exercise = exercises.find((ex) => ex.id === id);
 
@@ -554,7 +578,6 @@ export default function ExercisePanel({
     setSelectedPlaybackId(null);
     setActiveId(id);
     setView("detail");
-    setRecElapsed(0);
   };
 
   const openList = () => {
@@ -693,6 +716,62 @@ export default function ExercisePanel({
       });
   }, [entries]);
 
+  // Moi lan tiep tuc sau khi tua, tao phien moi de xoa du lieu cu o may nhan.
+  // Gui mot POINT snapshot / aircraft da xuat hien, kem prefix duong bay.
+  // Backend can chuyen tiep nguyen ven aircraft.points.
+  const flushPendingSnapshot = useCallback((): boolean => {
+    const snapshot = pendingSnapshot.current;
+    if (!snapshot) return true;
+    const sessionId = session.current;
+    if (!activeId || !sessionId || !exerciseService.isConnected()) return false;
+
+    if (!snapshot.startSent) {
+      if (
+        !exerciseService.publish({
+          type: "START",
+          sessionId,
+          exerciseId: activeId,
+        })
+      ) {
+        return false;
+      }
+      snapshot.startSent = true;
+    }
+
+    for (const entry of playbackEntries) {
+      const { aircraft } = entry;
+      const startOffset = entry.startOffset ?? 0;
+      const elapsed = snapshot.elapsedMs - startOffset;
+      if (elapsed < 0 || aircraft.points.length === 0) continue;
+      const reached = Math.min(
+        aircraft.points.length - 1,
+        Math.floor(elapsed / PLAYBACK_SEGMENT_DURATION),
+      );
+      if ((sent.current.get(aircraft.id) ?? -1) >= reached) continue;
+
+      const snapshotAircraft: AirCraft = {
+        ...aircraft,
+        points: aircraft.points.slice(0, reached + 1),
+      };
+      if (
+        !exerciseService.publish({
+          type: "POINT",
+          sessionId,
+          exerciseId: activeId,
+          aircraftId: aircraft.id,
+          aircraft: snapshotAircraft,
+          point: aircraft.points[reached],
+          pointIndex: reached,
+          elapsedMs: getPointElapsedMs(reached, startOffset),
+        })
+      )
+        return false;
+      sent.current.set(aircraft.id, reached);
+    }
+    pendingSnapshot.current = null;
+    return true;
+  }, [activeId, playbackEntries]);
+
   const [selectedPlaybackId, setSelectedPlaybackId] = useState<string | null>(
     null,
   );
@@ -779,6 +858,9 @@ export default function ExercisePanel({
   }, [mapRef, mapReady, isPlayback, isExerciseMode, following]);
 
   useEffect(() => {
+    setPlaybackControllerReady(false);
+    clearPreview();
+    pendingSnapshot.current = null;
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
@@ -824,7 +906,12 @@ export default function ExercisePanel({
         setPlaybackState(state);
 
         // Chỉ xử lý khi máy này là máy phát
-        if (!hostRef.current || !session.current || !activeId) {
+        if (
+          previewRatioRef.current !== null ||
+          !hostRef.current ||
+          !session.current ||
+          !activeId
+        ) {
           return;
         }
 
@@ -832,7 +919,8 @@ export default function ExercisePanel({
           return;
         }
 
-        const canPublish = exerciseService.isConnected();
+        const canPublish =
+          exerciseService.isConnected() && flushPendingSnapshot();
 
         for (const entry of playbackEntries) {
           const { points, ...aircraft } = entry.aircraft;
@@ -896,6 +984,7 @@ export default function ExercisePanel({
 
     playbackRef.current = controller;
     setPlaybackState(controller.getState());
+    setPlaybackControllerReady(true);
 
     return () => {
       controller.stop();
@@ -917,6 +1006,8 @@ export default function ExercisePanel({
     isExerciseMode,
     following,
     activeId,
+    clearPreview,
+    flushPendingSnapshot,
   ]);
   useEffect(() => {
     const map = mapRef.current;
@@ -973,23 +1064,31 @@ export default function ExercisePanel({
   // RENDER
   // ======================================
 
-  const playbackAircraftCount = playbackState.aircrafts.length;
-
   const flyingCount = playbackState.aircrafts.filter(
     (aircraft) => aircraft.status === "flying",
   ).length;
 
-  const waitingCount = playbackState.aircrafts.filter(
-    (aircraft) => aircraft.status === "waiting",
-  ).length;
+  const waitingCount =
+    playbackState.status === "idle" && playbackState.aircrafts.length === 0
+      ? playbackEntries.length
+      : playbackState.aircrafts.filter(
+          (aircraft) => aircraft.status === "waiting",
+        ).length;
 
   const completedCount = playbackState.aircrafts.filter(
     (aircraft) => aircraft.status === "completed",
   ).length;
 
-  const hasPlaybackRoute = entries.some(
-    (entry: ExerciseEntry) => entry.aircraft.points.length >= 1,
-  );
+  // Du lieu bai tap, khong phai danh sach frame luc dang phat.
+  const hasPlaybackRoute = playbackEntries.length > 0;
+  const canPlay =
+    isExerciseMode &&
+    !!activeExercise &&
+    mapReady &&
+    playbackControllerReady &&
+    hasPlaybackRoute &&
+    !isRecording &&
+    !following;
 
   // ===== SEEK TRÊN THANH PROGRESS =====
   const progressBarRef = useRef<HTMLDivElement>(null);
@@ -1003,11 +1102,8 @@ export default function ExercisePanel({
   }, [activeId, isExerciseMode, isRecording]);
 
   const canSeek =
-    !following &&
-    !hostRef.current &&
-    hasPlaybackRoute &&
-    !isRecording &&
-    playbackAircraftCount > 0 &&
+    canPlay &&
+    playbackState.status !== "playing" &&
     playbackState.totalTime > 0;
 
   const displayProgress = Math.max(
@@ -1024,8 +1120,25 @@ export default function ExercisePanel({
   };
 
   const seekTo = (ratio: number) => {
-    if (following || hostRef.current || isRecording || !startPlayback()) return;
-    playbackRef.current?.seekTo(ratio);
+    const controller = playbackRef.current;
+    if (
+      !canSeek ||
+      !controller ||
+      controller.getState().status === "playing" ||
+      !startPlayback()
+    )
+      return;
+
+    // Gan co truoc seekTo vi controller co the goi onStateChange dong bo.
+    // Khong publish START/STOP/POINT trong luc tua.
+    const target = Math.max(0, Math.min(1, ratio));
+    previewRatioRef.current = target;
+    setIsPreviewing(true);
+    speechService.stop();
+    controller.seekTo(target);
+    // Bao ve neu implementation seekTo tu chuyen sang playing.
+    if (controller.getState().status === "playing") controller.pause();
+    setPlaybackState(controller.getState());
   };
 
   const handleScrubStart = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1066,30 +1179,93 @@ export default function ExercisePanel({
     e.preventDefault();
     seekTo(Math.min(1, Math.max(0, next)));
   };
-  const beginSession = () => {
+  const beginSession = (snapshotElapsedMs?: number) => {
     if (!activeId) return false;
     session.current = createExerciseId();
     sent.current.clear();
-    spoken.current.clear(); // phiên mới thì đọc lại từ đầu
-    speechService.stop(); // bỏ tiếng của lần phát trước (replay)
+    spoken.current.clear();
+    speechService.stop();
     hostRef.current = true;
-    exerciseService.publish({
-      type: "START",
-      sessionId: session.current,
-      exerciseId: activeId,
-    });
+    pendingSnapshot.current = null;
+    clearPreview();
+
+    if (snapshotElapsedMs !== undefined && snapshotElapsedMs > 0) {
+      // Nhung point <= moc tua da la lich su, khong phat am thanh lai.
+      for (const { aircraft, startOffset } of playbackEntries) {
+        const elapsed = snapshotElapsedMs - (startOffset ?? 0);
+        if (elapsed < 0 || !aircraft.points.length) continue;
+        spoken.current.set(
+          aircraft.id,
+          Math.min(
+            aircraft.points.length - 1,
+            Math.floor(elapsed / PLAYBACK_SEGMENT_DURATION),
+          ),
+        );
+      }
+      pendingSnapshot.current = {
+        elapsedMs: snapshotElapsedMs,
+        startSent: false,
+      };
+      flushPendingSnapshot();
+    } else {
+      exerciseService.publish({
+        type: "START",
+        sessionId: session.current,
+        exerciseId: activeId,
+      });
+    }
     return true;
   };
   const handlePlay = () => {
-    if (following || isRecording || !activeExercise || !startPlayback()) return;
     const controller = playbackRef.current;
-    if (!controller || controller.getState().status === "playing") return;
+    if (!canPlay || !controller || controller.getState().status === "playing")
+      return;
+    if (!startPlayback()) return;
+
+    const previewRatio = previewRatioRef.current;
+    if (previewRatio !== null) {
+      // Tua den cuoi: nut phat se phat lai tu dau.
+      if (previewRatio >= 1) {
+        if (beginSession()) controller.replay();
+        return;
+      }
+      const expectedMs = controller.getState().totalTime * previewRatio;
+      // Neu seekTo dua ve paused, resume se giu timeline. Neu controller
+      // van idle, khoi dong va dat lai moc tua trong khi co preview con bat.
+      if (controller.getState().status === "paused") {
+        controller.resume();
+      } else {
+        controller.play();
+        controller.seekTo(previewRatio);
+        if (controller.getState().status === "paused") controller.resume();
+      }
+      const actual = controller.getState();
+      if (
+        actual.status !== "playing" ||
+        Math.abs(actual.elapsedTime - expectedMs) > 100
+      ) {
+        // Khong phat nham tu dau neu controller khong ho tro resume sau seek.
+        if (actual.status === "playing") controller.pause();
+        controller.seekTo(previewRatio);
+        if (controller.getState().status === "playing") controller.pause();
+        setPlaybackState(controller.getState());
+        window.alert(
+          "Bộ phát chưa hỗ trợ tiếp tục từ vị trí tua. Vui lòng kiểm tra seekTo/resume trong exercise.playback.ts.",
+        );
+        return;
+      }
+      beginSession(expectedMs);
+      return;
+    }
+
     if (controller.getState().status === "paused" && hostRef.current)
       controller.resume();
     else if (beginSession()) controller.play();
   };
   const handlePause = () => {
-    if (!following) playbackRef.current?.pause();
+    if (following) return;
+    playbackRef.current?.pause();
+    speechService.stop();
   };
   const handleStop = () => {
     if (following) return;
@@ -1105,37 +1281,262 @@ export default function ExercisePanel({
     }
   };
   const handleReplay = () => {
-    if (following || isRecording || !activeExercise || !startPlayback()) return;
-    if (beginSession()) playbackRef.current?.replay();
+    const controller = playbackRef.current;
+    if (!canPlay || !controller || !startPlayback()) return;
+    if (beginSession()) controller.replay();
   };
   const handleChangeSpeed = (speed: number) => {
     if (!following && !isRecording) playbackRef.current?.setSpeed(speed);
   };
 
-  const content = (
-    <>
-      {/* ======================================
-    PLAYBACK TOGGLE BUTTON
-====================================== */}
+  // Thanh phát độc lập: không phụ thuộc trạng thái đóng/mở panel soạn.
+  const showPlaybackControls =
+    isExerciseMode && !!activeExercise && !isRecording && !following;
+  const showFollowingControls = isExerciseMode && following;
+  const isPlaying = playbackState.status === "playing";
 
+  const controlButtonClass =
+    "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md " +
+    "border border-slate-200 px-2 text-xs font-medium text-slate-700 " +
+    "hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 " +
+    "focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-40";
+
+  const playbackControls = showPlaybackControls && (
+    <section
+      aria-label="Điều khiển phát bài tập"
+      className="pointer-events-auto absolute bottom-6 left-1/2 z-[1000] w-[460px] max-w-[calc(100%_-_24px)] -translate-x-1/2 rounded-lg border border-slate-300 bg-white px-3 py-2 shadow-md"
+    >
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${wsConnected ? "bg-emerald-500" : "bg-slate-400"}`}
+            title={
+              wsConnected ? "WebSocket đã kết nối" : "Chưa kết nối - phát local"
+            }
+          />
+          <span className="truncate font-semibold text-slate-800">
+            {activeExercise?.name}
+          </span>
+        </div>
+        <span className="shrink-0 text-slate-500">
+          {isPreviewing
+            ? "Xem trước · Chỉ máy này"
+            : STATUS_LABEL[playbackState.status]}
+        </span>
+      </div>
+
+      <div className="mt-1 flex items-center gap-2 text-[11px] tabular-nums text-slate-600">
+        <span className="shrink-0">
+          {formatPlaybackTime(
+            scrubProgress === null
+              ? playbackState.elapsedTime
+              : displayProgress * playbackState.totalTime,
+          )}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div
+            ref={progressBarRef}
+            role="slider"
+            tabIndex={canSeek ? 0 : -1}
+            aria-label="Tua xem trước bài tập"
+            title={
+              canSeek
+                ? "Tua xem trước: không gửi WebSocket, không phát âm thanh"
+                : "Tạm dừng để tua"
+            }
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(displayProgress * 100)}
+            aria-disabled={!canSeek}
+            onPointerDown={handleScrubStart}
+            onPointerMove={handleScrubMove}
+            onPointerUp={handleScrubEnd}
+            onPointerCancel={handleScrubEnd}
+            onKeyDown={handleScrubKey}
+            className={`group relative flex h-4 w-full touch-none select-none items-center ${
+              canSeek ? "cursor-pointer" : "cursor-not-allowed opacity-60"
+            }`}
+          >
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+              <div
+                className={`h-full rounded-full bg-blue-600 ${
+                  scrubProgress === null ? "transition-[width]" : ""
+                }`}
+                style={{ width: `${displayProgress * 100}%` }}
+              />
+            </div>
+
+            {/* Núm kéo */}
+            <div
+              className={`pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-blue-600 bg-white shadow transition-opacity ${
+                canSeek
+                  ? scrubProgress !== null
+                    ? "opacity-100"
+                    : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                  : "opacity-0"
+              }`}
+              style={{ left: `${displayProgress * 100}%` }}
+            />
+          </div>
+        </div>
+        <span className="shrink-0">
+          {formatPlaybackTime(playbackState.totalTime)}
+        </span>
+      </div>
+
+      <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
+        <button
+          type="button"
+          aria-label="Phát lại từ đầu"
+          title="Phát lại từ đầu"
+          disabled={!canPlay}
+          onClick={handleReplay}
+          className={controlButtonClass}
+        >
+          <RotateCcw size={15} />
+        </button>
+        <button
+          type="button"
+          aria-label={isPlaying ? "Tạm dừng" : "Phát bài tập"}
+          disabled={!canPlay}
+          onClick={isPlaying ? handlePause : handlePlay}
+          className="inline-flex h-8 min-w-[110px] items-center justify-center gap-1.5 rounded-md bg-slate-800 px-3 text-xs font-semibold text-white hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {isPlaying ? <Pause size={15} /> : <Play size={15} />}
+          {isPlaying
+            ? "Tạm dừng"
+            : isPreviewing
+              ? previewRatioRef.current === 1
+                ? "Phát lại"
+                : "Phát từ đây"
+              : playbackState.status === "paused"
+                ? "Tiếp tục"
+                : "Phát bài tập"}
+        </button>
+        <button
+          type="button"
+          aria-label="Dừng bài tập"
+          title="Dừng bài tập"
+          disabled={playbackState.status === "idle" && !isPreviewing}
+          onClick={handleStop}
+          className={controlButtonClass}
+        >
+          <Square size={14} />
+        </button>
+        <select
+          aria-label="Tốc độ phát"
+          title="Tốc độ phát"
+          value={playbackState.speedMultiplier}
+          disabled={!canPlay}
+          onChange={(event) => handleChangeSpeed(Number(event.target.value))}
+          className="h-8 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none focus:border-blue-400 disabled:opacity-40"
+        >
+          <option value={1}>1x</option>
+          <option value={2}>2x</option>
+          <option value={5}>5x</option>
+          <option value={10}>10x</option>
+        </select>
+      </div>
+      {isPreviewing && (
+        <p className="mt-1 text-center text-[10px] text-slate-500">
+          Đang xem trước. Bấm Phát từ đây để đồng bộ lại các máy nhận.
+        </p>
+      )}
+      {isPlaying && (
+        <p className="mt-1 text-center text-[10px] text-slate-400">
+          Tạm dừng để tua.
+        </p>
+      )}
+      <div className="mt-1 flex flex-wrap items-center justify-center gap-x-3 text-[10px] tabular-nums text-slate-500">
+        <span>
+          Đang bay: <b className="text-slate-700">{flyingCount}</b>
+        </span>
+        <span>
+          Chờ: <b className="text-slate-700">{waitingCount}</b>
+        </span>
+        <span>
+          Hoàn thành: <b className="text-slate-700">{completedCount}</b>
+        </span>
+      </div>
+    </section>
+  );
+
+  // Máy nhận chỉ xem trạng thái, không có quyền điều khiển máy phát.
+  const followingControls = showFollowingControls && (
+    <div
+      role="status"
+      className="pointer-events-auto absolute bottom-6 left-1/2 z-[1000] max-w-[calc(100%_-_24px)] -translate-x-1/2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs shadow-md"
+    >
+      <div className="flex items-center gap-2 whitespace-nowrap">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+        <span className="font-medium text-slate-700">
+          Đang theo dõi bài tập
+        </span>
+        <span className="text-slate-500">{remoteAircrafts.length} tốp</span>
+      </div>
+    </div>
+  );
+
+  // Thanh cong cu soan bai tap, doc lap voi panel danh sach.
+  const canCompose =
+    !following &&
+    !hostRef.current &&
+    !isPreviewing &&
+    playbackState.status === "idle";
+
+  const content = (
+    <div className="relative inline-flex shrink-0 items-center gap-1.5">
       <button
         type="button"
-        onClick={() => {
-          setIsPlaybackPanelOpen((prev) => !prev);
-        }}
+        onClick={() => setIsPlaybackPanelOpen((prev) => !prev)}
         aria-expanded={isPlaybackPanelOpen}
-        className="pointer-events-auto flex h-8 items-center gap-2 rounded-md border border-gray-300 bg-white px-3 hover:bg-gray-50"
+        className="pointer-events-auto flex h-8 shrink-0 items-center gap-2 rounded-md border border-gray-300 bg-white px-3 hover:bg-gray-50"
       >
         <span className="text-xs font-semibold text-slate-700">Bài tập</span>
-
         <span className="text-xs text-slate-500">
           {isPlaybackPanelOpen ? "▲" : "▼"}
         </span>
       </button>
 
-      {/* ======================================
-    PLAYBACK PANEL
-====================================== */}
+      {!following && (
+        <button
+          type="button"
+          disabled={!isRecording && !canCompose}
+          onClick={isRecording ? stopRecording : startRecording}
+          className={`pointer-events-auto inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+            isRecording
+              ? "border-slate-700 bg-slate-700 text-white hover:bg-slate-800"
+              : "border-gray-300 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          {isRecording ? (
+            <Save size={14} aria-hidden="true" />
+          ) : activeExercise ? (
+            <Pencil size={14} aria-hidden="true" />
+          ) : (
+            <Plus size={14} aria-hidden="true" />
+          )}
+          {isRecording
+            ? "Lưu bài tập"
+            : activeExercise
+              ? "Chỉnh sửa bài tập"
+              : "Bắt đầu soạn"}
+        </button>
+      )}
+
+      {isRecording && (
+        <span
+          className="flex shrink-0 items-center gap-1 whitespace-nowrap px-1 text-[11px] text-slate-600"
+          role="status"
+        >
+          <span
+            className="h-1.5 w-1.5 rounded-full bg-amber-500"
+            aria-hidden="true"
+          />
+          Đang soạn
+        </span>
+      )}
+
       {isPlaybackPanelOpen && (
         <div className="custom-scrollbar pointer-events-auto absolute left-0 top-full z-30 mt-1 flex max-h-[calc(100dvh-100px)] w-[360px] max-w-[85vw] flex-col gap-3 overflow-y-auto rounded-md border border-gray-300 bg-white p-3">
           {/* ===================== DANH SÁCH BÀI TẬP ĐÃ LƯU ===================== */}
@@ -1156,20 +1557,12 @@ export default function ExercisePanel({
                     {exercises.length} bài tập
                   </div>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={createNew}
-                  className="shrink-0 rounded bg-gray-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-gray-800"
-                >
-                  + Tạo bài tập mới
-                </button>
               </div>
 
               {exercises.length === 0 ? (
                 <p className="rounded bg-slate-50 p-2 text-xs text-slate-500">
-                  Chưa có bài tập nào. Bấm “Tạo bài tập mới”, ghi lại rồi bài
-                  tập sẽ được lưu ở đây.
+                  Chưa có bài tập nào. Bấm “Bắt đầu soạn” trên thanh công cụ để
+                  tạo bài tập mới.
                 </p>
               ) : (
                 <div className="flex flex-col gap-1">
@@ -1223,7 +1616,9 @@ export default function ExercisePanel({
                 </button>
 
                 <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
-                  {STATUS_LABEL[playbackState.status]}
+                  {isRecording
+                    ? "Đang soạn"
+                    : STATUS_LABEL[playbackState.status]}
                 </span>
               </div>
 
@@ -1256,48 +1651,12 @@ export default function ExercisePanel({
                 </div>
               )}
 
-              {/* ===== Ghi bài tập: bài tập mới hoặc đang ghi ===== */}
-
-              <div className="flex flex-col gap-1.5 rounded border border-slate-200 p-2">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    disabled={
-                      following ||
-                      (playbackState.status !== "idle" && !isRecording)
-                    }
-                    onClick={isRecording ? stopRecording : startRecording}
-                    className={`rounded px-3 py-1.5 text-xs font-medium text-white
-    disabled:cursor-not-allowed disabled:opacity-40 ${
-      isRecording
-        ? "bg-slate-700 hover:bg-slate-800"
-        : activeExercise
-          ? "bg-blue-600 hover:bg-blue-700"
-          : "bg-red-600 hover:bg-red-700"
-    }`}
-                  >
-                    {isRecording
-                      ? "Lưu bài tập"
-                      : activeExercise
-                        ? "Chỉnh sửa bài tập"
-                        : "● Bắt đầu ghi"}
-                  </button>
-
-                  <p className="text-[11px] text-slate-500">
-                    {isRecording
-                      ? "Có thể thêm máy bay, chỉnh sửa đường bay và thời gian xuất hiện."
-                      : activeExercise
-                        ? "Bấm chỉnh sửa để thêm hoặc sửa máy bay trong bài tập."
-                        : "Bấm bắt đầu ghi để tạo bài tập mới."}
-                  </p>
-                </div>
-
-                <p className="text-[11px] text-slate-500">
-                  {isRecording
-                    ? "Máy bay bạn tạo trên bản đồ sẽ được thêm vào bài tập. Bấm “Lưu bài tập” để chốt danh sách."
-                    : "Máy bay bạn tạo trên bản đồ sau khi bấm ghi sẽ được thêm vào bài tập."}
+              {isRecording && (
+                <p className="rounded bg-slate-50 px-2 py-1.5 text-[11px] leading-relaxed text-slate-600">
+                  Thêm máy bay, chỉnh sửa đường bay và thời điểm xuất hiện. Bấm
+                  “Lưu bài tập” trên thanh công cụ khi hoàn tất.
                 </p>
-              </div>
+              )}
 
               {/* ===== Danh sách máy bay trong bài tập ===== */}
               {activeExercise && (
@@ -1313,7 +1672,7 @@ export default function ExercisePanel({
                         : "Bài tập chưa có máy bay nào."}
                     </p>
                   ) : (
-                    <div className="flex flex-col gap-1">
+                    <div className="custom-scrollbar flex max-h-[40dvh] flex-col gap-1 overflow-y-auto">
                       {entries.map((entry: ExerciseEntry, index: number) => {
                         const id = String(entry.aircraft.id);
                         const label = entry.aircraft.name ?? id;
@@ -1351,159 +1710,23 @@ export default function ExercisePanel({
                   )}
                 </div>
               )}
-
-              {activeExercise && (
-                <>
-                  {/* Aircraft status */}
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <div className="rounded bg-gray-50 px-2 py-1 text-center">
-                      <div className="text-[10px] text-gray-500">Đang bay</div>
-                      <div className="text-sm font-semibold text-gray-800">
-                        {flyingCount}
-                      </div>
-                    </div>
-
-                    <div className="rounded bg-gray-50 px-2 py-1 text-center">
-                      <div className="text-[10px] text-gray-500">Chờ</div>
-                      <div className="text-sm font-semibold text-gray-800">
-                        {waitingCount}
-                      </div>
-                    </div>
-
-                    <div className="rounded bg-slate-100 px-2 py-1 text-center">
-                      <div className="text-[10px] text-slate-500">
-                        Hoàn thành
-                      </div>
-                      <div className="text-sm font-semibold text-slate-700">
-                        {completedCount}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Điều khiển qua WebSocket */}
-                  <div className="grid grid-cols-4 gap-1.5">
-                    <button
-                      type="button"
-                      disabled={following || !hasPlaybackRoute || isRecording}
-                      onClick={handlePlay}
-                      className="rounded bg-gray-700 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      {playbackState.status === "paused" ? "Tiếp tục" : "Play"}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={following || playbackState.status !== "playing"}
-                      onClick={handlePause}
-                      className="rounded bg-gray-700 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      Pause
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={following || playbackState.status === "idle"}
-                      onClick={handleStop}
-                      className="rounded bg-gray-700 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      Stop
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={following || !hasPlaybackRoute || isRecording}
-                      onClick={handleReplay}
-                      className="rounded bg-gray-700 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      Replay
-                    </button>
-                  </div>
-
-                  {/* Time + speed */}
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
-                    <span className="tabular-nums">
-                      {formatPlaybackTime(playbackState.elapsedTime)}
-                    </span>
-
-                    <select
-                      aria-label="Playback speed"
-                      value={playbackState.speedMultiplier}
-                      disabled={following || isRecording}
-                      onChange={(event) =>
-                        handleChangeSpeed(Number(event.target.value))
-                      }
-                      className="rounded border border-slate-200 bg-white px-2 py-0.5 text-xs outline-none focus:border-blue-400"
-                    >
-                      <option value={1}>1x</option>
-                      <option value={2}>2x</option>
-                      <option value={5}>5x</option>
-                      <option value={10}>10x</option>
-                    </select>
-
-                    <span className="tabular-nums">
-                      {formatPlaybackTime(playbackState.totalTime)}
-                    </span>
-                  </div>
-
-                  {/* Progress (kéo / bấm để tua) */}
-                  <div
-                    ref={progressBarRef}
-                    role="slider"
-                    tabIndex={canSeek ? 0 : -1}
-                    aria-label="Tua bài tập"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={Math.round(displayProgress * 100)}
-                    aria-disabled={!canSeek}
-                    onPointerDown={handleScrubStart}
-                    onPointerMove={handleScrubMove}
-                    onPointerUp={handleScrubEnd}
-                    onPointerCancel={handleScrubEnd}
-                    onKeyDown={handleScrubKey}
-                    className={`group relative flex h-4 w-full touch-none select-none items-center ${
-                      canSeek
-                        ? "cursor-pointer"
-                        : "cursor-not-allowed opacity-60"
-                    }`}
-                  >
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
-                      <div
-                        className={`h-full rounded-full bg-blue-600 ${
-                          scrubProgress === null ? "transition-[width]" : ""
-                        }`}
-                        style={{ width: `${displayProgress * 100}%` }}
-                      />
-                    </div>
-
-                    {/* Núm kéo */}
-                    <div
-                      className={`pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-blue-600 bg-white shadow transition-opacity ${
-                        canSeek
-                          ? scrubProgress !== null
-                            ? "opacity-100"
-                            : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-                          : "opacity-0"
-                      }`}
-                      style={{ left: `${displayProgress * 100}%` }}
-                    />
-                  </div>
-                </>
-              )}
             </>
           )}
         </div>
       )}
-    </>
+    </div>
   );
   return (
     <>
       {isExerciseMode && toolbarSlot && createPortal(content, toolbarSlot)}
+      {playbackControls}
+      {followingControls}
       {isExerciseMode &&
         (isPlayback || following) &&
         displayedAircraft &&
         (following ||
           (selectedProgress && selectedProgress.status !== "waiting")) && (
-          <div className="pointer-events-auto absolute bottom-20 right-12 z-[1100] max-w-[85vw]">
+          <div className="pointer-events-auto absolute bottom-36 right-12 z-[1100] max-w-[85vw]">
             <div className="mb-1 flex items-center justify-between rounded border border-gray-300 bg-white px-2 py-1 text-xs">
               <span>
                 {following
@@ -1557,12 +1780,12 @@ function AppearRow({
   const rule = entry.appearAfter;
   const mode = rule ? "after" : "minute";
   const [previewOffset, setPreviewOffset] = useState<number | null>(null);
-
   const displayOffset = isFirst
     ? 0
     : rule
       ? resolvedMs
       : (previewOffset ?? resolvedMs);
+
   return (
     <fieldset
       disabled={disabled}
@@ -1589,6 +1812,7 @@ function AppearRow({
           disabled={isFirst}
           value={mode}
           onChange={(e) => {
+            setPreviewOffset(null);
             if (e.target.value === "after" && others.length > 0) {
               onChange({
                 appearAfter: { aircraftId: others[0].id, pointIndex: 1 },
@@ -1659,19 +1883,15 @@ function AppearRow({
             type="number"
             min={0}
             step={0.5}
+            aria-label={`Thời điểm xuất hiện của tốp ${label} (phút)`}
             defaultValue={msToMinutes(entry.startOffset ?? 0)}
             onChange={(e) => {
               const minutes = e.currentTarget.valueAsNumber;
-
-              if (!Number.isFinite(minutes) || minutes < 0) {
-                setPreviewOffset(null);
-                return;
-              }
-
-              // Cập nhật ngay thời gian hiển thị
-              const offset = Math.round(minutes * 60_000);
-
-              setPreviewOffset(offset);
+              setPreviewOffset(
+                Number.isFinite(minutes) && minutes >= 0
+                  ? Math.round(minutes * 60_000)
+                  : null,
+              );
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -1681,31 +1901,18 @@ function AppearRow({
             }}
             onBlur={(e) => {
               const minutes = e.currentTarget.valueAsNumber;
-
-              if (!Number.isFinite(minutes) || minutes < 0) {
+              const offset = Math.round(minutes * 60_000);
+              if (!Number.isSafeInteger(offset) || offset < 0) {
                 e.currentTarget.value = String(
                   msToMinutes(entry.startOffset ?? 0),
                 );
-
                 setPreviewOffset(null);
                 return;
               }
-
-              const offset = Math.round(minutes * 60_000);
-
-              // Lưu thời gian vào bài tập
-              onChange({
-                startOffset: offset,
-                appearAfter: undefined,
-              });
-
+              onChange({ startOffset: offset, appearAfter: undefined });
               setPreviewOffset(null);
             }}
-            className="
-    w-16 rounded border border-slate-200
-    bg-white px-1.5 py-0.5 text-right
-    text-xs outline-none focus:border-blue-400
-  "
+            className="w-16 rounded border border-slate-200 px-1.5 py-0.5 text-right text-xs outline-none focus:border-blue-400"
           />
         )}
       </div>
