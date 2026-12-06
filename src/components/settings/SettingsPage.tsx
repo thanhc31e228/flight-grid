@@ -6,6 +6,7 @@ import type { Place } from "../../features/places/place.types";
 import CoordinateSettings from "./CoordinateSettings";
 import PlaceSettings from "./PlaceSettings";
 import CenterSettings from "./CenterSettings";
+import ServerSettings from "./ServerSettings";
 import SettingsHeader from "./SettingsHeader";
 import SettingsSidebar from "./SettingsSidebar";
 
@@ -38,6 +39,16 @@ export default function SettingsPage({ onFocusLocation, onBack }: Props) {
     onFocusLocation(loc);
   };
 
+  const menuButtonClass = (menu: SettingsMenu) => `
+    w-full rounded-md px-4 py-2.5
+    text-left text-sm transition-colors
+    ${
+      activeMenu === menu
+        ? "bg-gray-200 font-medium text-gray-900"
+        : "text-gray-600 hover:bg-gray-100"
+    }
+  `;
+
   const renderContent = () => {
     switch (activeMenu) {
       case "coordinates":
@@ -48,6 +59,9 @@ export default function SettingsPage({ onFocusLocation, onBack }: Props) {
 
       case "center":
         return <CenterSettings />;
+
+      case "server":
+        return <ServerSettings />;
 
       case "users":
         return isAdmin ? (
@@ -66,22 +80,32 @@ export default function SettingsPage({ onFocusLocation, onBack }: Props) {
       <SettingsHeader onBack={onBack} />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Sidebar */}
+        {/* SIDEBAR */}
+
         <div className="flex shrink-0 flex-col border-r border-gray-200 bg-white">
           <div className="min-h-0 flex-1 overflow-y-auto">
             <SettingsSidebar activeMenu={activeMenu} onSelect={setActiveMenu} />
 
-            {/* Menu quản lý tài khoản - chỉ admin */}
+            {/* CÀI ĐẶT MÁY CHỦ - TẤT CẢ NGƯỜI DÙNG */}
+
+            <div className="px-2">
+              <button
+                type="button"
+                onClick={() => setActiveMenu("server")}
+                className={menuButtonClass("server")}
+              >
+                Kết nối máy chủ
+              </button>
+            </div>
+
+            {/* QUẢN LÝ TÀI KHOẢN - ADMIN */}
+
             {isAdmin && (
               <div className="px-2">
                 <button
                   type="button"
                   onClick={() => setActiveMenu("users")}
-                  className={`w-full rounded-md px-4 py-2.5 text-left text-sm transition-colors ${
-                    activeMenu === "users"
-                      ? "bg-gray-200 font-medium text-gray-900"
-                      : "text-gray-600 hover:bg-gray-100"
-                  }`}
+                  className={menuButtonClass("users")}
                 >
                   Quản lý tài khoản
                 </button>
@@ -89,7 +113,8 @@ export default function SettingsPage({ onFocusLocation, onBack }: Props) {
             )}
           </div>
 
-          {/* Thông tin tài khoản */}
+          {/* THÔNG TIN TÀI KHOẢN */}
+
           <div className="border-t border-gray-200 p-4">
             <div className="mb-3">
               <p className="text-xs text-gray-500">Tài khoản đang đăng nhập</p>
@@ -106,14 +131,20 @@ export default function SettingsPage({ onFocusLocation, onBack }: Props) {
             <button
               type="button"
               onClick={handleLogout}
-              className="w-full rounded-md bg-red-50 px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-100"
+              className="
+                w-full rounded-md bg-red-50
+                px-4 py-2 text-sm font-medium
+                text-red-600 transition-colors
+                hover:bg-red-100
+              "
             >
               Đăng xuất
             </button>
           </div>
         </div>
 
-        {/* Nội dung */}
+        {/* NỘI DUNG */}
+
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
           <div className="mx-auto max-w-5xl">{renderContent()}</div>
         </main>
