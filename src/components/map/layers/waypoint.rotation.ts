@@ -2,6 +2,7 @@ import bearing from "@turf/bearing";
 
 import type { LngLat } from "./constants";
 import { normalizeAngle } from "./helpers";
+import { MercatorCoordinate } from "maplibre-gl";
 
 // Góc giữa nửa vạch và đường bay (độ)
 const TICK_ANGLE = 40;
@@ -45,4 +46,26 @@ export function getPlaneRotation(coordinates: LngLat[], index: number): number {
   if (!prev || !current) return 0;
 
   return normalizeAngle(bearing(prev, current));
+}
+// Góc xoay ký hiệu mất dấu theo tiếp tuyến cuối đường bay
+export function getLostRotation(coordinates: LngLat[]): number {
+  if (coordinates.length < 2) return 0;
+
+  const end = MercatorCoordinate.fromLngLat(
+    coordinates[coordinates.length - 1],
+  );
+
+  for (let i = coordinates.length - 2; i >= 0; i--) {
+    const start = MercatorCoordinate.fromLngLat(coordinates[i]);
+
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+
+    // Bỏ qua tọa độ trùng nhau
+    if (dx === 0 && dy === 0) continue;
+
+    return normalizeAngle((Math.atan2(dx, -dy) * 180) / Math.PI);
+  }
+
+  return 0;
 }

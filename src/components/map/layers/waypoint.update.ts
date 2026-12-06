@@ -6,7 +6,11 @@ import { smoothLine } from "../../MapTiler/utils/smooth-line";
 import { SOURCE, type LngLat } from "./constants";
 import { updateFirstWaypointLabels } from "./first-waypoint.label";
 import { getGeoJSONSource, toFeatureCollection } from "./helpers";
-import { getPlaneRotation, getTickRotation } from "./waypoint.rotation";
+import {
+  getLostRotation,
+  getPlaneRotation,
+  getTickRotation,
+} from "./waypoint.rotation";
 import {
   DEFAULT_TIME_OPTIONS,
   getExercisePointTime,
@@ -87,20 +91,24 @@ function buildPointFeatures(
   aircraft: AirCraft,
   coordinates: LngLat[],
   options: WaypointTimeOptions,
+  routeCoordinates: LngLat[],
 ): Feature<Point>[] {
   const firstPointTime = aircraft.points[0]?.appearanceTime ?? "";
 
   return aircraft.points.map((point, index): Feature<Point> => {
-    // Chỉ hiển thị ở point STT 3, 5, 7...
-    // Point đầu tiên đã có Marker riêng
+    const isFirst = index === 0;
+
+    const isLast = index === aircraft.points.length - 1;
+
+    // Chỉ point cuối cùng được hiển thị ký hiệu mất dấu
+    const isLost = isLast && aircraft.status === "LOST";
+
     const isShowTime = index >= 2 && index % 2 === 0;
 
-    // Giữ nguyên dữ liệu thời gian của Live
     const appearanceTime = isShowTime
       ? addMinutesToTime(firstPointTime, index / 2)
       : "";
 
-    // Thời gian dùng riêng để hiển thị trên bản đồ
     const displayTime = !isShowTime
       ? ""
       : options.mode === "exercise"
@@ -112,6 +120,7 @@ function buildPointFeatures(
 
       properties: {
         name: `${aircraft.id} - ${index + 1}`,
+
         id: aircraft.id,
 
         coordinateGridId:
@@ -121,27 +130,34 @@ function buildPointFeatures(
 
         color: aircraft.color,
 
-        isFirst: index === 0,
-        isLast: index === aircraft.points.length - 1,
+        isFirst,
+        isLast,
+        isLost,
+
+        status: aircraft.status ?? "ACTIVE",
 
         isShowTime,
 
         aircraftCode: aircraft.aircraftCode ?? "",
+
         altitude: aircraft.altitude ?? "",
 
         appearanceTime,
 
-        // Label hiển thị theo chế độ
         displayTime,
 
         tickRotate: getTickRotation(coordinates, index),
+
         planeRotate: getPlaneRotation(coordinates, index),
+
+        lostRotate: isLost ? getLostRotation(routeCoordinates) : 0,
 
         speed: aircraft.speed,
       },
 
       geometry: {
         type: "Point",
+
         coordinates: [point.lng, point.lat],
       },
     };
@@ -190,9 +206,17 @@ export function updateWaypoints(
       (point): LngLat => [point.lng, point.lat],
     );
 
-    pointFeatures.push(...buildPointFeatures(aircraft, coordinates, options));
-
     if (coordinates.length === 0) return;
+
+    // Tính đường smooth một lần để dùng chung
+    const routeCoordinates =
+      coordinates.length >= 2
+        ? getSmoothedRoute(map, aircraft.id, coordinates)
+        : coordinates;
+
+    pointFeatures.push(
+      ...buildPointFeatures(aircraft, coordinates, options, routeCoordinates),
+    );
 
     aircraftFeatures.push({
       type: "Feature",
@@ -201,6 +225,7 @@ export function updateWaypoints(
         type: "aircraft",
         name: aircraft.id,
         color: aircraft.color,
+        status: aircraft.status ?? "ACTIVE",
       },
 
       geometry: {
@@ -220,8 +245,7 @@ export function updateWaypoints(
 
         geometry: {
           type: "LineString",
-
-          coordinates: getSmoothedRoute(map, aircraft.id, coordinates),
+          coordinates: routeCoordinates,
         },
       });
     }

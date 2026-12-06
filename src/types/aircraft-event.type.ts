@@ -1,4 +1,4 @@
-import type { AirCraft, Point } from "./aircraft.type";
+import type { AirCraft, Point, AircraftStatus } from "./aircraft.type";
 
 export type AircraftAction =
   | {
@@ -46,6 +46,13 @@ export type AircraftAction =
       payload: {
         aircraftId: string;
         speed: number;
+      };
+    }
+  | {
+      type: "UPDATE_AIRCRAFT_STATUS";
+      payload: {
+        aircraftId: string;
+        status: AircraftStatus;
       };
     };
 

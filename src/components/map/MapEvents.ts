@@ -217,7 +217,6 @@ export function registerMapEvents(
     if (!selectedAircraftId) return;
 
     const aircraft = getAircraftById(selectedAircraftId);
-
     if (!aircraft) return;
 
     // ======================================

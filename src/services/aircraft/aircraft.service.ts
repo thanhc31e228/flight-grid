@@ -4,6 +4,7 @@ import type {
   AirCraft,
   Point,
   CreateAircraftRequest,
+  AircraftStatus,
 } from "../../types/aircraft.type";
 
 import type { AircraftEvent } from "../../types/aircraft-event.type";
@@ -216,6 +217,19 @@ class AircraftService {
 
   disconnect(): Promise<void> {
     return websocketService.disconnect();
+  }
+  // =====================================
+  // UPDATE AIRCRAFT STATUS
+  // =====================================
+
+  updateStatus(aircraftId: string, status: AircraftStatus): Promise<AirCraft> {
+    return this.request<AirCraft>(`/${encodeURIComponent(aircraftId)}/status`, {
+      method: "PATCH",
+
+      body: JSON.stringify({
+        status,
+      }),
+    });
   }
 }
 

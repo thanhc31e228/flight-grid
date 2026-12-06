@@ -1,4 +1,6 @@
-import { Undo2, Trash2 } from "lucide-react";
+import { useState } from "react";
+
+import { Undo2, Trash2, Equal, RefreshCw } from "lucide-react";
 
 import { useActiveAircrafts } from "../../hooks/useActiveAircrafts";
 import { useExerciseContext } from "../../context/ExerciseContext";
@@ -22,12 +24,17 @@ export default function RouteControls() {
 
   const { isRecording, isPlayback } = useExerciseContext();
 
+  const [statusPending, setStatusPending] = useState(false);
+
+  const [statusError, setStatusError] = useState("");
+
   const {
     aircrafts,
     selectedAircraftId,
     undoPoint,
     clearPoints,
     canEditAircraft,
+    updateStatus,
   } = useActiveAircrafts();
 
   // ======================================
@@ -40,8 +47,10 @@ export default function RouteControls() {
 
   const count = selectedAircraft?.points.length ?? 0;
 
+  const isLost = selectedAircraft?.status === "LOST";
+
   // ======================================
-  // KIỂM TRA QUYỀN CHỈNH SỬA
+  // KIỂM TRA QUYỀN
   // ======================================
 
   const canEdit = !!selectedAircraft && canEditAircraft(selectedAircraft.id);
@@ -49,10 +58,15 @@ export default function RouteControls() {
   const isExerciseLocked = isExerciseMode && (!isRecording || isPlayback);
 
   const disabled =
-    isExerciseLocked || !selectedAircraft || count === 0 || !canEdit;
+    isExerciseLocked ||
+    !selectedAircraft ||
+    count === 0 ||
+    !canEdit ||
+    statusPending;
 
-  const disabledReason =
-    isExerciseMode && isPlayback
+  const disabledReason = statusPending
+    ? "Đang cập nhật trạng thái"
+    : isExerciseMode && isPlayback
       ? "Không thể chỉnh sửa khi đang phát bài tập"
       : isExerciseMode && !isRecording
         ? "Hãy chuyển sang chế độ chỉnh sửa bài tập"
@@ -65,7 +79,7 @@ export default function RouteControls() {
               : "";
 
   // ======================================
-  // HOÀN TÁC TỌA ĐỘ
+  // HOÀN TÁC
   // ======================================
 
   const handleUndo = async () => {
@@ -79,7 +93,7 @@ export default function RouteControls() {
   };
 
   // ======================================
-  // XÓA TOÀN BỘ TỌA ĐỘ
+  // XÓA TẤT CẢ
   // ======================================
 
   const handleClear = async () => {
@@ -101,37 +115,112 @@ export default function RouteControls() {
   };
 
   // ======================================
+  // MẤT DẤU / BẮT LẠI DẤU
+  // ======================================
+
+  const handleToggleStatus = async () => {
+    if (disabled || !selectedAircraft) return;
+
+    setStatusPending(true);
+
+    setStatusError("");
+
+    try {
+      const success = await updateStatus(
+        selectedAircraft.id,
+        isLost ? "ACTIVE" : "LOST",
+      );
+
+      if (!success) {
+        throw new Error("Không thể cập nhật trạng thái Tốp");
+      }
+    } catch (error) {
+      setStatusError(
+        error instanceof Error
+          ? error.message
+          : "Không thể cập nhật trạng thái",
+      );
+    } finally {
+      setStatusPending(false);
+    }
+  };
+
+  // ======================================
   // RENDER
   // ======================================
 
   return (
-    <div className="grid grid-cols-2 gap-1.5">
-      <button
-        type="button"
-        onClick={handleUndo}
-        disabled={disabled}
-        title={disabled ? disabledReason : "Hoàn tác tọa độ cuối cùng"}
-        className={buttonClass}
-      >
-        <Undo2 size={14} className="shrink-0" />
-        Hoàn tác
-      </button>
+    <div className="space-y-1.5">
+      <div className="grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          onClick={handleUndo}
+          disabled={disabled}
+          title={disabled ? disabledReason : "Hoàn tác tọa độ cuối cùng"}
+          className={buttonClass}
+        >
+          <Undo2 size={14} className="shrink-0" />
+          Hoàn tác
+        </button>
 
-      <button
-        type="button"
-        onClick={handleClear}
-        disabled={disabled}
-        title={disabled ? disabledReason : "Xóa tất cả tọa độ"}
-        className={`
-          ${buttonClass}
-          enabled:hover:border-red-200
-          enabled:hover:bg-red-50
-          enabled:hover:text-red-600
-        `}
-      >
-        <Trash2 size={14} className="shrink-0" />
-        Xóa tất cả
-      </button>
+        <button
+          type="button"
+          onClick={handleClear}
+          disabled={disabled}
+          title={disabled ? disabledReason : "Xóa tất cả tọa độ"}
+          className={`
+            ${buttonClass}
+            enabled:hover:border-red-200
+            enabled:hover:bg-red-50
+            enabled:hover:text-red-600
+          `}
+        >
+          <Trash2 size={14} className="shrink-0" />
+          Xóa tất cả
+        </button>
+
+        <button
+          type="button"
+          onClick={handleToggleStatus}
+          disabled={disabled}
+          aria-pressed={isLost}
+          title={
+            disabled
+              ? disabledReason
+              : isLost
+                ? "Bắt lại dấu Tốp"
+                : "Đánh dấu mất tiêu"
+          }
+          className={`
+            ${buttonClass}
+            col-span-2
+
+            ${
+              isLost
+                ? "border-gray-500 bg-gray-50"
+                : "enabled:hover:border-red-200 enabled:hover:bg-red-50 enabled:hover:text-red-600"
+            }
+          `}
+        >
+          {isLost ? (
+            <RefreshCw size={14} className="shrink-0" />
+          ) : (
+            <Equal size={16} className="shrink-0" />
+          )}
+
+          {statusPending
+            ? "Đang cập nhật..."
+            : isLost
+              ? "Bắt lại dấu"
+              : "Mất tiêu"}
+        </button>
+      </div>
+
+      {statusError && (
+        <p role="alert" className="text-xs text-red-600">
+          {statusError}
+        </p>
+      )}
     </div>
   );
 }

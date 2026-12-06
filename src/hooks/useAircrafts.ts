@@ -7,6 +7,7 @@ import { useUser } from "../context/UserContext";
 
 import { aircraftService } from "../services/aircraft/aircraft.service";
 import type { AircraftAction as ServerAction } from "../types/aircraft-event.type";
+import { AircraftStatus } from "../types/aircraft.type";
 
 type AircraftAction =
   | ServerAction
@@ -140,7 +141,6 @@ export function useAircrafts() {
           console.warn("Máy bay chưa có điểm xuất hiện!");
           return false;
         }
-
         action = {
           type: "ADD_AIRCRAFT",
           payload: {
@@ -170,12 +170,17 @@ export function useAircrafts() {
 
         // 5. Kiểm tra điều kiện riêng
         switch (action.type) {
-          case "UNDO_POINT":
+          case "UNDO_POINT": {
+            if (aircraft.status === "LOST") {
+              return false;
+            }
+            break;
+          }
+          case "UPDATE_AIRCRAFT_STATUS":
           case "CLEAR_POINTS": {
             if (aircraft.points.length === 0) {
               return false;
             }
-
             break;
           }
 
@@ -199,6 +204,8 @@ export function useAircrafts() {
             await aircraftService.addAircraft(action.payload);
             break;
           case "ADD_POINT":
+            const aircraft = getAircraftById(action.payload.aircraftId);
+            if (!aircraft || aircraft.status === "LOST") break;
             await aircraftService.addPoint(
               action.payload.aircraftId,
               action.payload.point,
@@ -224,6 +231,14 @@ export function useAircrafts() {
             await aircraftService.updateSpeed(
               action.payload.aircraftId,
               action.payload.speed,
+            );
+
+            break;
+          }
+          case "UPDATE_AIRCRAFT_STATUS": {
+            await aircraftService.updateStatus(
+              action.payload.aircraftId,
+              action.payload.status,
             );
 
             break;
@@ -381,7 +396,20 @@ export function useAircrafts() {
     },
     [execute],
   );
+  // Cập nhật trạng thái mất dấu / bắt lại dấu
+  const updateStatus = useCallback(
+    (aircraftId: string, status: AircraftStatus): Promise<boolean> => {
+      return execute({
+        type: "UPDATE_AIRCRAFT_STATUS",
 
+        payload: {
+          aircraftId,
+          status,
+        },
+      });
+    },
+    [execute],
+  );
   // Cập nhật thông tin máy bay
   const updateAircraft = useCallback(
     (aircraftId: string, details: AirCraft) => {
@@ -480,7 +508,7 @@ export function useAircrafts() {
     getAircraftById,
     getLastPoint,
     canEditAircraft,
-
+    updateStatus,
     addAircraft,
     addPoint,
     updateAircraft,

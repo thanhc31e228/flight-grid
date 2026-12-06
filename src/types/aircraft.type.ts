@@ -4,7 +4,7 @@ export type Point = {
   appearanceTime?: string;
   coordinateGridId?: string;
 };
-
+export type AircraftStatus = "ACTIVE" | "LOST";
 export type AirCraft = {
   id: string;
   name?: string;
@@ -16,6 +16,7 @@ export type AirCraft = {
   speed?: number;
 
   createdBy: number;
+  status?: AircraftStatus;
   createdByUsername?: string;
 };
 

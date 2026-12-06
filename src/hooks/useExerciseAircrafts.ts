@@ -9,6 +9,7 @@ import { point as turfPoint } from "@turf/helpers";
 
 import { useUser } from "../context/UserContext";
 import { getAircraftColor } from "../utils/aircraft-color";
+import { AircraftStatus } from "../types/aircraft.type";
 
 export type ExerciseAircraftMode = "idle" | "recording" | "playback";
 
@@ -378,7 +379,25 @@ export function useExerciseAircrafts() {
     },
     [patchAircraft],
   );
+  // ======================================
+  // UPDATE AIRCRAFT STATUS
+  // ======================================
 
+  const updateStatus = useCallback(
+    async (aircraftId: string, status: AircraftStatus): Promise<boolean> => {
+      const aircraft = getAircraftById(aircraftId);
+
+      if (!aircraft || aircraft.points.length === 0) {
+        return false;
+      }
+
+      return patchAircraft(aircraftId, (current) => ({
+        ...current,
+        status,
+      }));
+    },
+    [getAircraftById, patchAircraft],
+  );
   // ======================================
   // UPDATE AIRCRAFT DETAILS
   // ======================================
@@ -573,7 +592,7 @@ export function useExerciseAircrafts() {
 
     addAircraft,
     addPoint,
-
+    updateStatus,
     updateAircraft,
     updateSpeed,
 

@@ -543,6 +543,12 @@ export default function GridRouteInput({ gridIndex }: Props) {
                         : undefined,
                     ],
                     ["Số tọa độ", String(activeAircraft.points.length)],
+                    [
+                      "Trạng thái",
+                      activeAircraft.status === "LOST"
+                        ? "Mất tiêu"
+                        : "Đang theo dõi",
+                    ],
                   ].map(([label, text]) => (
                     <div
                       key={label}
