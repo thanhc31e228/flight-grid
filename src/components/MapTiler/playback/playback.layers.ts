@@ -1,6 +1,9 @@
 import type { Map as MapLibreMap, GeoJSONSource, Marker } from "maplibre-gl";
 import type { AircraftFrame, ExerciseEntry } from "./playback.types";
-import { getTickRotation } from "../../map/layers/waypoint.rotation";
+import {
+  getTickRotation,
+  getLostRotation,
+} from "../../map/layers/waypoint.rotation";
 import { createAnchorMarker } from "../../map/layers";
 import {
   buildFirstWaypointHtml,
@@ -109,6 +112,9 @@ export function addPlaybackLayer(map: MapLibreMap) {
       id: WL,
       type: "symbol",
       source: W,
+
+      // Không vẽ vạch thông thường tại điểm mất dấu
+      filter: ["!=", ["get", "isLost"], true],
       layout: {
         "icon-image": [
           "case",
@@ -151,7 +157,11 @@ export function addPlaybackLayer(map: MapLibreMap) {
       type: "circle",
       source: A,
 
-      filter: ["in", ["get", "id"], ["literal", []]],
+      filter: [
+        "all",
+        ["!=", ["get", "isLost"], true],
+        ["in", ["get", "id"], ["literal", []]],
+      ],
 
       paint: {
         "circle-radius": 4,
@@ -168,14 +178,33 @@ export function addPlaybackLayer(map: MapLibreMap) {
       id: AL,
       type: "symbol",
       source: A,
+
       layout: {
-        "icon-image": "waypoint-plane",
-        "icon-size": 0.4,
-        "icon-rotate": ["get", "bearing"],
+        // Chọn icon theo trạng thái máy bay
+        "icon-image": [
+          "case",
+          ["==", ["get", "isLost"], true],
+          "waypoint-lost",
+          "waypoint-plane",
+        ],
+
+        // Kích thước ký hiệu mất dấu giống chế độ Live
+        "icon-size": ["case", ["==", ["get", "isLost"], true], 0.3, 0.4],
+
+        // Xoay ký hiệu theo hướng tiếp tuyến cuối
+        "icon-rotate": [
+          "case",
+          ["==", ["get", "isLost"], true],
+          ["get", "lostRotate"],
+          ["get", "bearing"],
+        ],
+
         "icon-rotation-alignment": "map",
         "icon-allow-overlap": true,
         "icon-ignore-placement": true,
+        "icon-anchor": "center",
       },
+
       paint: {
         "icon-color": ["get", "color"],
       },
@@ -187,48 +216,141 @@ export function updatePlaybackFrames(
   waypoints: ReadonlyMap<string, GeoJSON.Feature<GeoJSON.Point>[]> = new Map(),
   aircrafts: ReadonlyMap<string, AirCraft> = new Map(),
 ) {
-  const aircraft = empty(),
-    trail = empty(),
-    reached = empty();
+  const aircraft = empty();
+  const trail = empty();
+  const reached = empty();
+
   for (const f of frames) {
-    if (f.status !== "waiting") {
-      reached.features.push(
-        ...(waypoints.get(f.id) ?? []).slice(0, f.currentPointIndex + 1),
-      );
-    }
+    // Chưa xuất hiện thì không vẽ
+    if (f.status === "waiting") continue;
+
+    // Máy bay hoàn thành đường bay => mất dấu
+    const isLost = f.status === "completed";
+
     const aircraftInfo = aircrafts.get(f.id);
 
-    const currentPoint = aircraftInfo?.points[f.currentPointIndex];
-    if (f.visible && f.position)
+    const aircraftWaypoints = waypoints.get(f.id) ?? [];
+
+    // ======================================
+    // CÁC POINT ĐÃ ĐI QUA
+    // ======================================
+
+    const reachedPoints = aircraftWaypoints.slice(0, f.currentPointIndex + 1);
+
+    reachedPoints.forEach((feature, index) => {
+      const isLastPoint = index === aircraftWaypoints.length - 1;
+
+      reached.features.push({
+        ...feature,
+
+        properties: {
+          ...feature.properties,
+
+          // Chỉ ẩn vạch thông thường tại point cuối
+          // khi máy bay thực sự đã mất dấu
+          isLost: isLost && isLastPoint,
+        },
+      });
+    });
+
+    // ======================================
+    // VỊ TRÍ HIỂN THỊ MÁY BAY
+    // ======================================
+
+    const currentPoint = isLost
+      ? aircraftInfo?.points.at(-1)
+      : aircraftInfo?.points[f.currentPointIndex];
+
+    // Khi mất dấu luôn giữ ký hiệu tại point cuối
+    const position = isLost ? (currentPoint ?? f.position) : f.position;
+
+    // ======================================
+    // GÓC XOAY KÝ HIỆU MẤT DẤU
+    // ======================================
+
+    const lostRotate = isLost
+      ? f.trail.length >= 2
+        ? getLostRotation(f.trail)
+        : getLostRotation(
+            (aircraftInfo?.points ?? []).map((point): [number, number] => [
+              point.lng,
+              point.lat,
+            ]),
+          )
+      : 0;
+
+    // ======================================
+    // ICON MÁY BAY / KÝ HIỆU MẤT DẤU
+    // ======================================
+
+    // Kể cả completed và visible = false,
+    // vẫn giữ ký hiệu mất dấu trên bản đồ
+    if ((f.visible || isLost) && position) {
       aircraft.features.push({
         type: "Feature",
+
         properties: {
           id: f.id,
+
           aircraftId: f.id,
+
           color: f.color,
+
           bearing: f.bearing,
 
           isLast: true,
 
+          // Trạng thái mất dấu
+          isLost,
+
+          lostRotate,
+
+          status: isLost ? "LOST" : "ACTIVE",
+
           coordinateGridId: currentPoint?.coordinateGridId ?? "",
 
-          speed: aircraftInfo?.speed ?? null,
+          speed: isLost ? 0 : (aircraftInfo?.speed ?? null),
         },
+
         geometry: {
           type: "Point",
-          coordinates: [f.position.lng, f.position.lat],
+
+          coordinates: [position.lng, position.lat],
         },
       });
-    if (f.trail.length >= 2)
+    }
+
+    // ======================================
+    // ĐƯỜNG BAY ĐÃ ĐI QUA
+    // ======================================
+
+    if (f.trail.length >= 2) {
       trail.features.push({
         type: "Feature",
-        properties: { id: f.id, color: f.color },
-        geometry: { type: "LineString", coordinates: f.trail },
+
+        properties: {
+          id: f.id,
+          color: f.color,
+        },
+
+        geometry: {
+          type: "LineString",
+          coordinates: f.trail,
+        },
       });
+    }
   }
+
+  // ======================================
+  // CẬP NHẬT SOURCE
+  // ======================================
+
   (map.getSource(W) as GeoJSONSource | undefined)?.setData(reached);
+
   (map.getSource(A) as GeoJSONSource | undefined)?.setData(aircraft);
+
   (map.getSource(T) as GeoJSONSource | undefined)?.setData(trail);
+
   updatePlaybackFirstWaypointLabels(map, frames, aircrafts, waypoints);
 }
 export function clearPlaybackAircraft(map: MapLibreMap) {

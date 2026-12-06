@@ -814,6 +814,9 @@ export default function ExercisePanel({
 
       const snapshotAircraft: AirCraft = {
         ...aircraft,
+
+        status: reached === aircraft.points.length - 1 ? "LOST" : "ACTIVE",
+
         points: aircraft.points.slice(0, reached + 1),
       };
       if (
@@ -850,7 +853,7 @@ export default function ExercisePanel({
     (frame) => frame.id === selectedPlaybackId,
   );
 
-  const displayedAircraft = useMemo(() => {
+  const displayedAircraft = useMemo<AirCraft | null>(() => {
     if (!selectedPlaybackAircraft) return null;
 
     // Máy nhận bài tập qua WebSocket
@@ -879,6 +882,9 @@ export default function ExercisePanel({
 
     return {
       ...selectedPlaybackAircraft,
+
+      status: selectedProgress.status === "completed" ? "LOST" : "ACTIVE",
+
       speed,
     };
   }, [selectedPlaybackAircraft, selectedProgress, following]);
@@ -1038,16 +1044,25 @@ export default function ExercisePanel({
           const lastSent = sent.current.get(aircraft.id) ?? -1;
 
           for (let i = lastSent + 1; i <= reached; i++) {
+            const isLastPoint = i === points.length - 1;
+
             const published = exerciseService.publish({
               type: "POINT",
               sessionId: session.current,
               exerciseId: activeId,
+
               aircraftId: aircraft.id,
-              aircraft,
-              point: points[i], // giữ nguyên point gốc, không ghi đè appearanceTime
+
+              aircraft: {
+                ...aircraft,
+
+                // Tự động mất dấu khi tới điểm cuối
+                status: isLastPoint ? "LOST" : "ACTIVE",
+              },
+
+              point: points[i],
               pointIndex: i,
 
-              // Gửi trực tiếp thời gian xuất hiện
               startOffset,
               elapsedMs: getPointElapsedMs(i, startOffset),
             });
@@ -1130,13 +1145,15 @@ export default function ExercisePanel({
           Math.PI
         : 0;
 
+      const isLost = aircraft.status === "LOST";
+
       return [
         {
           id: aircraft.id,
 
           color: aircraft.color ?? "red",
 
-          status: "flying",
+          status: isLost ? "completed" : "flying",
 
           visible: true,
 
@@ -1146,10 +1163,9 @@ export default function ExercisePanel({
 
           currentPointIndex: aircraft.points.length - 1,
 
-          // Sử dụng đường bay đã bo cong
           trail: path,
 
-          progress: 0,
+          progress: isLost ? 1 : 0,
         } as AircraftFrame,
       ];
     });

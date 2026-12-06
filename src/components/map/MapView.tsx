@@ -284,7 +284,13 @@ export default function MapView({
 
     const nearIds = aircraftList
       .filter((aircraft) => {
+        // Không đưa máy bay mất dấu vào animation
+        if (aircraft.status === "LOST") {
+          return false;
+        }
+
         const lastPoint = aircraft.points.at(-1);
+
         if (!lastPoint) return false;
 
         const altitudeM = parseAltitudeM(aircraft.altitude);
@@ -432,15 +438,20 @@ export default function MapView({
   // UPDATE GRID LABELS
   // ======================================
   useEffect(() => {
-    if (!mapRef.current || !mapReady) return;
-    const startOffsets = new Map<string, number>(
-      getRecordingEntries().map((entry) => [
-        entry.aircraft.id,
-        entry.startOffset,
-      ]),
-    );
+    const map = mapRef.current;
 
-    updateWaypoints(mapRef.current, aircraftList, setAircraftSelected, {
+    if (!map || !mapReady) return;
+
+    const startOffsets = isExerciseMode
+      ? new Map<string, number>(
+          getRecordingEntries().map((entry) => [
+            entry.aircraft.id,
+            entry.startOffset,
+          ]),
+        )
+      : undefined;
+
+    updateWaypoints(map, aircraftList, setAircraftSelected, {
       mode: isExerciseMode ? "exercise" : "live",
       startOffsets,
     });

@@ -13,12 +13,14 @@ const DURATION = 1200;
 const MIN_RADIUS = 4;
 const MAX_RADIUS = 15;
 const PULSE_LAYERS = ["waypoint-pulse-1", "waypoint-pulse-2"];
+const FRAME_INTERVAL = 1000 / 30;
 
-// Điều kiện: là điểm cuối VÀ thuộc máy bay đang vào gần
+// Là điểm cuối, chưa mất dấu và thuộc máy bay đang vào gần
 function nearLastExpr(nearIds: string[]) {
   return [
     "all",
     ["==", ["get", "isLast"], true],
+    ["!=", ["get", "isLost"], true],
     ["in", ["get", "aircraftId"], ["literal", nearIds]],
   ] as any;
 }
@@ -59,32 +61,44 @@ export function startWaypointPlaneBlink(
   animationStates.set(map, state);
   applyPulseFilter(map, nearIds);
 
+  let lastPaintAt = -Infinity;
+
   function updatePulse(layerId: string, progress: number) {
     const radius = MIN_RADIUS + (MAX_RADIUS - MIN_RADIUS) * progress;
+
     map.setPaintProperty(layerId, "circle-radius", radius);
+
     map.setPaintProperty(layerId, "circle-stroke-opacity", 1 - progress);
-    map.setPaintProperty(layerId, "circle-opacity", 0);
   }
 
   function animate(now: number) {
     if (!animationStates.has(map)) return;
-    if (state.startTime === null) state.startTime = now;
 
-    const elapsed = now - state.startTime;
-
-    // Nháy máy bay (chỉ cập nhật khi đổi trạng thái đỏ/thường)
-    const isRed = Math.floor(elapsed / 400) % 2 === 0;
-    if (isRed !== state.lastRed) {
-      state.lastRed = isRed;
-      applyIconColor(map, state.nearIds, isRed);
+    if (state.startTime === null) {
+      state.startTime = now;
     }
 
-    // Hai vòng pulse lệch pha
-    updatePulse("waypoint-pulse-1", (elapsed % DURATION) / DURATION);
-    updatePulse(
-      "waypoint-pulse-2",
-      ((elapsed + DURATION / 2) % DURATION) / DURATION,
-    );
+    // Giới hạn tần suất cập nhật MapLibre
+    if (now - lastPaintAt >= FRAME_INTERVAL) {
+      lastPaintAt = now;
+
+      const elapsed = now - state.startTime;
+
+      const isRed = Math.floor(elapsed / 400) % 2 === 0;
+
+      if (isRed !== state.lastRed) {
+        state.lastRed = isRed;
+
+        applyIconColor(map, state.nearIds, isRed);
+      }
+
+      updatePulse("waypoint-pulse-1", (elapsed % DURATION) / DURATION);
+
+      updatePulse(
+        "waypoint-pulse-2",
+        ((elapsed + DURATION / 2) % DURATION) / DURATION,
+      );
+    }
 
     state.frameId = requestAnimationFrame(animate);
   }
@@ -97,10 +111,21 @@ export function startWaypointPlaneBlink(
 // ========================
 export function setNearAircraftIds(map: MapLibreMap, nearIds: string[]) {
   const state = animationStates.get(map);
+
   if (!state) return;
 
+  const previousIds = new Set(state.nearIds);
+
+  const unchanged =
+    state.nearIds.length === nearIds.length &&
+    nearIds.every((id) => previousIds.has(id));
+
+  if (unchanged) return;
+
   state.nearIds = nearIds;
-  state.lastRed = null; // ép animate áp lại icon-color với danh sách mới
+
+  state.lastRed = null;
+
   applyPulseFilter(map, nearIds);
 }
 

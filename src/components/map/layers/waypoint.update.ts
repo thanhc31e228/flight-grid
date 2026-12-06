@@ -102,7 +102,6 @@ function buildPointFeatures(
 
     // Chỉ point cuối cùng được hiển thị ký hiệu mất dấu
     const isLost = isLast && aircraft.status === "LOST";
-
     const isShowTime = index >= 2 && index % 2 === 0;
 
     const appearanceTime = isShowTime
