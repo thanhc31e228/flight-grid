@@ -83,9 +83,7 @@ export function addWaypointLayers(map: MapLibreMap) {
   // Thời gian xuất hiện - chỉ hiện ở point STT lẻ (3, 5, 7...)
   map.addLayer({
     id: "points-label",
-
     type: "symbol",
-
     source: SOURCE.points,
 
     filter: ["==", ["get", "isShowTime"], true],
@@ -93,16 +91,39 @@ export function addWaypointLayers(map: MapLibreMap) {
     layout: {
       "text-field": ["get", "displayTime"],
 
-      "text-size": 8,
-      "text-offset": [0, 0.5],
+      // Kích thước chữ thay đổi theo zoom
+      "text-size": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        4,
+        9,
+        8,
+        10,
+        12,
+        11,
+        16,
+        12,
+      ],
+
+      "text-offset": [0, 0.8],
       "text-anchor": "top",
+
+      "text-letter-spacing": 0.03,
+      "text-rotation-alignment": "viewport",
+      "text-pitch-alignment": "viewport",
+
       "text-allow-overlap": true,
     },
 
     paint: {
       "text-color": ["get", "color"],
-      "text-halo-color": "#032b19",
-      "text-halo-width": 0.5,
+      "text-opacity": 1,
+
+      // Viền trắng giúp chữ nổi bật trên bản đồ
+      "text-halo-color": "#ffffff",
+      "text-halo-width": 1.2,
+      "text-halo-blur": 0,
     },
   });
 }
