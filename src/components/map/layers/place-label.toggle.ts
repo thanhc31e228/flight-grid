@@ -1,5 +1,4 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { LAYER } from "./constants";
 
 // Lưu text-field gốc để khôi phục khi bật lại
 const originalTextFields = new WeakMap<MapLibreMap, Map<string, unknown>>();

@@ -70,16 +70,22 @@ function addWaypointPlaneImage(map: MapLibreMap) {
 
 function addWaypointTickImage(map: MapLibreMap) {
   addSdfImage(map, "waypoint-tick", 64, (ctx, size) => {
+    const center = size / 2;
+
+    const length = 23;
+    const width = 4;
+
     ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 6;
+    ctx.lineWidth = width;
     ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
     ctx.beginPath();
-    ctx.moveTo(size / 2, size / 2); // gốc vạch tại tâm
-    ctx.lineTo(size - 4, size / 2); // đầu vạch bên phải
+    ctx.moveTo(center, center);
+    ctx.lineTo(center + length, center);
     ctx.stroke();
   });
 }
-
 /** Đăng ký toàn bộ icon waypoint (vòng tròn, vạch, máy bay). */
 export function addWaypointImages(map: MapLibreMap) {
   addWaypointCircleImage(map);

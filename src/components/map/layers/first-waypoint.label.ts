@@ -20,8 +20,14 @@ import {
 
 const latestAircraftData = new Map<string, AirCraft>();
 
-const TEXT_OUTLINE =
-  "text-shadow:-1px 0 #fff,1px 0 #fff,0 -1px #fff,0 1px #fff;";
+const TEXT_OUTLINE = `
+  text-shadow:
+    -1px -1px 0 #fff,
+     1px -1px 0 #fff,
+    -1px  1px 0 #fff,
+     1px  1px 0 #fff,
+     0px  2px 3px rgba(0, 0, 0, 0.15);
+`;
 
 export function buildFirstWaypointHtml(
   aircraft: AirCraft,
@@ -40,58 +46,156 @@ export function buildFirstWaypointHtml(
   const boxSide = isRight ? "left:8px;" : "right:8px;";
   const timeSide = isRight ? "right:7px;" : "left:7px;";
   const flexDir = isRight ? "row-reverse" : "row";
+
   const bracket = isRight ? "(" : ")";
+
   const bracketMargin = isRight
     ? "margin-left:-8px; margin-right:-2px;"
     : "margin-left:-2px; margin-right:-8px;";
 
-  const bracketHtml = `<span style="font-size:25px; font-weight:300; line-height:0.5; ${bracketMargin}">${bracket}</span>`;
+  const bracketHtml = `
+    <span style="
+      display:inline-block;
+      font-size:27px;
+      font-weight:400;
+      line-height:0.8;
+      ${bracketMargin}
+    ">${bracket}</span>
+  `;
+
   const idHtml = escapeHtml(aircraft.id);
+
   const idWithBracket = isRight
     ? `${bracketHtml}${idHtml}`
     : `${idHtml}${bracketHtml}`;
 
-  // Trạng thái mặc định (chưa hover): chỉ có chữ màu tốp, không nền, không viền
   return `
-  <div data-hit style="
-    position:absolute; ${boxSide} top:0;
-    transform:translateY(-50%) scale(var(--label-scale, 1));
-    transform-origin:${isRight ? "left" : "right"} center;
-    display:flex; flex-direction:${flexDir};
-    align-items:center; gap:5px;
-    padding:4px 0px;
-    white-space:nowrap; pointer-events:auto; cursor:pointer;
-    color:${color}; font-weight:700; font-size:16px;
-    ${TEXT_OUTLINE}
-  ">
-    <span style="
-      display:inline-flex; align-items:center;
-      flex-direction:row;
-      font-size:16px; font-weight:700; position:relative;
-    ">${idWithBracket}</span>
+    <!-- LABEL CHÍNH -->
+    <div data-hit style="
+      position:absolute;
+      ${boxSide}
+      top:0;
 
-    <div style="
-      display:grid; grid-template-rows:auto 3px auto;
-      min-width:80px; text-align:center;
-      font-size:14px; line-height:1.3;
-      gap:2px;
+      transform:translateY(-50%)
+        scale(var(--label-scale, 1));
+
+      transform-origin:${isRight ? "left" : "right"} center;
+
+      display:flex;
+      flex-direction:${flexDir};
+      align-items:center;
+      gap:6px;
+
+      padding:4px 0;
+
+      white-space:nowrap;
+      pointer-events:auto;
+      cursor:pointer;
+      user-select:none;
+
+      color:${color};
+
+      font-family:Arial, sans-serif;
+      font-variant-numeric:tabular-nums;
+
+      ${TEXT_OUTLINE}
     ">
-      <span>${escapeHtml(aircraft.aircraftCode)}</span>
-      <span style="background:${color};"></span>
-      <span>${escapeHtml(aircraft.altitude)}</span>
-    </div>
-  </div>
 
-  <span data-hit style="
-    position:absolute; ${timeSide} bottom:7px;
-    transform:scale(var(--label-scale, 1));
-    transform-origin:${isRight ? "right" : "left"} bottom;
-    padding:2px 5px;
-    white-space:nowrap; pointer-events:auto; cursor:pointer;
-    color:${color}; font-weight:700; font-size:14px;
-    ${TEXT_OUTLINE}
-  ">${escapeHtml(displayTime)}</span>
-`;
+      <!-- SỐ TỐP -->
+      <span style="
+        display:inline-flex;
+        align-items:center;
+        flex-shrink:0;
+
+        font-size:18px;
+        font-weight:800;
+        letter-spacing:0.5px;
+        line-height:1;
+
+        position:relative;
+      ">
+        ${idWithBracket}
+      </span>
+
+      <!-- SỐ LƯỢNG - KIỂU LOẠI / ĐỘ CAO -->
+      <div style="
+        display:grid;
+        grid-template-rows:auto 2px auto;
+
+        min-width:68px;
+
+        align-items:center;
+        text-align:center;
+
+        font-size:14px;
+        font-weight:700;
+        line-height:1.2;
+        letter-spacing:0.7px;
+
+        gap:3px;
+      ">
+
+        <!-- SỐ LƯỢNG - KIỂU LOẠI -->
+        <span style="
+          padding:0 5px;
+        ">
+          ${escapeHtml(aircraft.aircraftCode)}
+        </span>
+
+        <!-- ĐƯỜNG PHÂN CÁCH -->
+        <span style="
+          display:block;
+          width:100%;
+          height:2px;
+
+          background:${color};
+          border-radius:1px;
+
+          box-shadow:0 0 0 1px rgba(255,255,255,0.85);
+        "></span>
+
+        <!-- ĐỘ CAO -->
+        <span style="
+          padding:0 5px;
+        ">
+          ${escapeHtml(aircraft.altitude)}
+        </span>
+
+      </div>
+    </div>
+
+    <!-- THỜI GIAN XUẤT HIỆN -->
+    <span data-hit style="
+      position:absolute;
+      ${timeSide}
+      bottom:7px;
+
+      transform:scale(var(--label-scale, 1));
+
+      transform-origin:${isRight ? "right" : "left"} bottom;
+
+      padding:2px 4px;
+
+      white-space:nowrap;
+      pointer-events:auto;
+      cursor:pointer;
+      user-select:none;
+
+      color:${color};
+
+      font-family:Arial, sans-serif;
+      font-variant-numeric:tabular-nums;
+
+      font-size:13px;
+      font-weight:700;
+      letter-spacing:0.5px;
+      line-height:1;
+
+      ${TEXT_OUTLINE}
+    ">
+      ${escapeHtml(displayTime)}
+    </span>
+  `;
 }
 
 /** Aircraft nằm bên phải tâm bản đồ thì label mở sang phải, ngược lại sang trái. */

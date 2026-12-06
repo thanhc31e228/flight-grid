@@ -18,4 +18,5 @@ export const SOURCE = {
 export const LAYER = {
   routeHitbox: "route-line-hitbox",
   routeHover: "route-line-hover",
+  firstWaypoint: "points-layer",
 } as const;

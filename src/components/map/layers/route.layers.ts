@@ -47,25 +47,6 @@ function addAircraftLayer(map: MapLibreMap) {
     type: "geojson",
     data: EMPTY_FEATURE_COLLECTION,
   });
-
-  // map.addLayer({
-  //   id: "aircraft-icon",
-  //   type: "symbol",
-  //   source: SOURCE.aircraft,
-  //   layout: {
-  //     "text-field": "✈",
-  //     "text-font": ["Open Sans Regular"],
-  //     "text-size": byZoom(5, 20, 10, 25, 15, 30),
-  //     "text-allow-overlap": true,
-  //     "text-ignore-placement": true,
-  //     "text-rotation-alignment": "viewport",
-  //   },
-  //   paint: {
-  //     "text-color": ["get", "color"],
-  //     "text-halo-color": "#0f172a",
-  //     "text-halo-width": 1.5,
-  //   },
-  // });
 }
 
 function addRouteHoverLayer(map: MapLibreMap) {
