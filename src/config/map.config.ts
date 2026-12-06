@@ -1,7 +1,8 @@
 import { COLS, ROWS } from "../components/MapTiler/map.constants";
 
 export const MAP_CONFIG = {
-  CENTER_GRID: [106.263569, 21.394697] as [number, number],
+  CENTER_GRID: [106.263569, 21.394697] as [number, number], // tọa độ lưới ô vuông
+  // CENTER_GRID: [105.858352, 21.043252] as [number, number],
   COORDINATES_OFFICE: {
     c31: [106.272851, 21.395142] as [number, number],
     c32: [106.248248, 21.38627] as [number, number],

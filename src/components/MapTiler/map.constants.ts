@@ -2,7 +2,6 @@ import { Place } from "../../features/places/place.types";
 
 // Tọa độ sb
 export const CENTER: [number, number] = [106.263569, 21.394697];
-// export const CENTER: [number, number] = [106.272851, 21.395142];
 
 // Kích thước toàn bộ khu vực lưới
 export const GRID_WIDTH = 0.06;
