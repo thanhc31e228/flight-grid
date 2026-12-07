@@ -53,6 +53,7 @@ import { MapFocusTarget } from "../../features/map/map-focus.types";
 import { useActiveAircrafts } from "../../hooks/useActiveAircrafts";
 import { useAppMode } from "../AppModeContext";
 import { useExerciseContext } from "../../context/ExerciseContext";
+import Loading from "../common/Loading";
 
 // ======================================
 // TYPES
@@ -686,6 +687,8 @@ export default function MapView({
   return (
     <div className="relative h-full w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full bg-gray-100" />
+      {!mapReady && <Loading message="Đang tải bản đồ..." />}
+
       <ExercisePanel
         mapRef={mapRef}
         mapReady={mapReady}

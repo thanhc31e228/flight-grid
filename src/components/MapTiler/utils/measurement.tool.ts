@@ -479,6 +479,8 @@ export function setMeasurementTool(map: MapLibreMap, origin: Position) {
 
     popup.remove();
     setPick(null);
+    // Map đã bị hủy hoặc không còn style
+    if (!map.getStyle()) return;
 
     const layerIds = [pickLayerId, arrowLayerId, lineLayerId];
 

@@ -97,7 +97,7 @@ export function addAzimuthLayers(
 
         "text-field": ["concat", ["to-string", ["get", "degree"]], "°"],
 
-        "text-font": ["Open Sans Semibold"],
+        "text-font": ["Noto Sans Regular"],
       },
 
       paint: {
