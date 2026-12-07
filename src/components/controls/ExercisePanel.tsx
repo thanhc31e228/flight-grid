@@ -89,6 +89,7 @@ const STATUS_LABEL: Record<PlaybackState["status"], string> = {
 const SPEECH_FILES = [
   "top",
   "xuat-hien-top",
+  "mat-tieu",
   "silence",
   ..."0123456789".split(""),
 ];
@@ -203,22 +204,53 @@ const formatPlaybackTime = (milliseconds: number) => {
   const seconds = totalSeconds % 60;
   return `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
 };
+function buildLostAnnouncement(
+  aircraftId: string,
+  coordinateGridId: string | undefined,
+  elapsedMinutes: string,
+): string[] {
+  const readDigits = (value: string) => value.replace(/\D/g, "").split("");
 
+  const gridDigits = readDigits(coordinateGridId ?? "");
+
+  // Ví dụ: "61 125" -> ["6", "1"] và ["1", "2", "5"]
+  const gridPart1 = gridDigits.slice(0, 2);
+  const gridPart2 = gridDigits.slice(2);
+
+  const groups: string[][] = [
+    readDigits(aircraftId),
+    gridPart1,
+    gridPart2,
+    ["mat-tieu"],
+    readDigits(elapsedMinutes),
+  ];
+
+  return groups
+    .filter((group) => group.length > 0)
+    .flatMap((group, index) => (index === 0 ? group : ["silence", ...group]));
+}
 // Đọc 1 điểm mới, dùng chung cho máy phát và máy nhận
 function announcePoint(
   aircraft: Pick<AirCraft, "id" | "name" | "aircraftCode" | "altitude">,
   point: Point,
   pointIndex: number,
   elapsedMs: number,
+  isLastPoint = false,
 ) {
-  const audioFiles = buildPointAnnouncement({
-    name: aircraft.name || aircraft.id,
-    coordinateGridId: point.coordinateGridId,
-    aircraftCode: aircraft.aircraftCode,
-    altitude: aircraft.altitude,
-    pointIndex,
-    elapsedMinutes: formatElapsedMinutes(elapsedMs),
-  });
+  const elapsedMinutes = formatElapsedMinutes(elapsedMs);
+
+  const name = aircraft.name || aircraft.id;
+
+  const audioFiles = isLastPoint
+    ? buildLostAnnouncement(name, point.coordinateGridId, elapsedMinutes)
+    : buildPointAnnouncement({
+        name,
+        coordinateGridId: point.coordinateGridId,
+        aircraftCode: aircraft.aircraftCode,
+        altitude: aircraft.altitude,
+        pointIndex,
+        elapsedMinutes,
+      });
 
   if (audioFiles.length === 0) return;
 
@@ -226,6 +258,8 @@ function announcePoint(
     aircraftId: aircraft.id,
     pointIndex,
     elapsedMs,
+    elapsedMinutes,
+    isLastPoint,
     audioFiles,
   });
 
@@ -506,11 +540,14 @@ export default function ExercisePanel({
           snapshotPoints.length === pointIndex + 1;
 
         if (!isSnapshot) {
+          const isLastPoint = aircraft.status === "LOST";
+
           announcePoint(
             { ...aircraft, id: aircraftId },
             point,
             pointIndex,
             elapsedMs ?? 0,
+            isLastPoint,
           );
         }
 
@@ -1022,15 +1059,18 @@ export default function ExercisePanel({
           // PHÁT ÂM THANH TẠI MÁY PHÁT
           // ======================================
 
-          // PHÁT ÂM THANH TẠI MÁY PHÁT
           const lastSpoken = spoken.current.get(aircraft.id) ?? -1;
 
           for (let i = lastSpoken + 1; i <= reached; i++) {
+            // Kiểm tra đây có phải điểm cuối không
+            const isLastPoint = i === points.length - 1;
+
             announcePoint(
               aircraft,
               points[i],
               i,
               getPointElapsedMs(i, startOffset),
+              isLastPoint,
             );
 
             spoken.current.set(aircraft.id, i);
