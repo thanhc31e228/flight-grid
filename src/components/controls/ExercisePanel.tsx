@@ -205,8 +205,6 @@ const formatPlaybackTime = (milliseconds: number) => {
 };
 
 // Đọc 1 điểm mới, dùng chung cho máy phát và máy nhận
-// Đọc 1 điểm mới, dùng chung cho máy phát và máy nhận
-// Đọc 1 điểm mới, dùng chung cho máy phát và máy nhận
 function announcePoint(
   aircraft: Pick<AirCraft, "id" | "name" | "aircraftCode" | "altitude">,
   point: Point,
@@ -233,7 +231,7 @@ function announcePoint(
 
   void speechService
     .enqueue(audioFiles, {
-      speed: 1,
+      speed: 1.2,
       gap: 0,
       pause: 1,
     })

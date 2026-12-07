@@ -11,6 +11,7 @@ import {
   userService,
   type SaveUserRequest,
 } from "../../services/user/user.service";
+import Loading from "../common/Loading";
 
 type UserForm = Pick<User, "username"> & {
   userId?: number;
@@ -299,6 +300,7 @@ export default function UserManagementPage({ embedded = false }: Props) {
           : "h-screen overflow-y-auto bg-gray-50 text-gray-800"
       }
     >
+      {loading && <Loading />}
       <div className={embedded ? "w-full" : "max-w-5xl mx-auto p-6"}>
         {/* Header */}
         {!embedded && (
