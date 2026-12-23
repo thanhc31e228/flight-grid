@@ -60,8 +60,8 @@ export default function SettingsPage({ onFocusLocation, onBack }: Props) {
       case "center":
         return <CenterSettings />;
 
-      case "server":
-        return <ServerSettings />;
+      // case "server":
+      //   return <ServerSettings />;
 
       case "users":
         return isAdmin ? (
@@ -87,16 +87,16 @@ export default function SettingsPage({ onFocusLocation, onBack }: Props) {
             <SettingsSidebar activeMenu={activeMenu} onSelect={setActiveMenu} />
 
             {/* CÀI ĐẶT MÁY CHỦ - TẤT CẢ NGƯỜI DÙNG */}
-
-            <div className="px-2">
-              <button
-                type="button"
-                onClick={() => setActiveMenu("server")}
-                className={menuButtonClass("server")}
-              >
-                Kết nối máy chủ
-              </button>
-            </div>
+            {/* 
+              <div className="px-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveMenu("server")}
+                  className={menuButtonClass("server")}
+                >
+                  Kết nối máy chủ
+                </button>
+              </div> */}
 
             {/* QUẢN LÝ TÀI KHOẢN - ADMIN */}
 
