@@ -1,5 +1,6 @@
 import { Client, type IMessage } from "@stomp/stompjs";
 import SockJS from "sockjs-client";
+import { alarmService } from "./alarm/alarm.service";
 
 class WebSocketService {
   private client: Client | null = null;
@@ -60,6 +61,9 @@ class WebSocketService {
       onConnect: () => {
         if (this.client !== client) return;
 
+        if (this.client) {
+          alarmService.attach(this.client);
+        }
         console.log("[WS] Connected");
 
         client.subscribe("/topic/aircraft", (message) => {
@@ -87,6 +91,7 @@ class WebSocketService {
       },
 
       onWebSocketClose: () => {
+        alarmService.detach();
         console.log("[WS] Closed");
       },
     });
@@ -135,7 +140,7 @@ class WebSocketService {
 
   async disconnect(): Promise<void> {
     const client = this.client;
-
+    alarmService.detach();
     this.client = null;
     this.onMessage = null;
     this.onConnected = null;

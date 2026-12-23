@@ -2,6 +2,7 @@ import { Settings } from "lucide-react";
 import { useCursorCoords } from "../MapTiler/utils/cursor.store";
 import { formatGridId } from "../../utils/formatGridId";
 import { formatDistanceMetersToKm } from "../MapTiler/utils/measurement";
+import AlarmButton from "../AlarmButton";
 
 type Props = {
   onOpenSettings: () => void;
@@ -73,6 +74,8 @@ export default function MeasurementBar({ onOpenSettings }: Props) {
           </div>
         </div>
       </div>
+      {/* Báo động */}
+      <AlarmButton />
 
       {/* Cài đặt */}
       <div className="ml-2 shrink-0 border-l border-gray-200 pl-2">

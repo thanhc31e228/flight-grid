@@ -1,4 +1,12 @@
+type SirenState = "idle" | "loading" | "playing";
 class SpeechService {
+  private sirenSource: AudioBufferSourceNode | null = null;
+
+  private sirenState: SirenState = "idle";
+
+  private sirenRequestId = 0;
+
+  private sirenListeners = new Set<() => void>();
   private audioContext: AudioContext | null = null;
 
   private buffers = new Map<string, AudioBuffer>();
@@ -264,14 +272,142 @@ class SpeechService {
 
   // Giải phóng tài nguyên
   async dispose(): Promise<void> {
+    this.stopSiren();
+
     this.stop();
 
     this.buffers.clear();
 
     if (this.audioContext) {
       await this.audioContext.close();
+
       this.audioContext = null;
     }
+  }
+  // Lấy trạng thái báo động
+  getSirenState = (): SirenState => {
+    return this.sirenState;
+  };
+
+  // Đăng ký theo dõi trạng thái báo động
+  subscribeSiren = (listener: () => void): (() => void) => {
+    this.sirenListeners.add(listener);
+
+    return () => {
+      this.sirenListeners.delete(listener);
+    };
+  };
+
+  // Cập nhật trạng thái báo động
+  private setSirenState(state: SirenState): void {
+    if (this.sirenState === state) return;
+
+    this.sirenState = state;
+
+    this.sirenListeners.forEach((listener) => listener());
+  }
+
+  // Bắt đầu phát còi báo động
+  async startSiren(): Promise<void> {
+    if (this.sirenState !== "idle") return;
+
+    const requestId = ++this.sirenRequestId;
+
+    this.setSirenState("loading");
+
+    try {
+      // Mở khóa AudioContext
+      await this.unlock();
+
+      if (requestId !== this.sirenRequestId) return;
+
+      // Sử dụng lại cơ chế tải và cache MP3 hiện tại
+      const buffer = await this.loadBuffer("siren");
+
+      // Người dùng đã bấm dừng trong lúc tải
+      if (requestId !== this.sirenRequestId) return;
+
+      const context = this.getContext();
+
+      if (context.state !== "running") {
+        throw new Error("AudioContext chưa được mở khóa");
+      }
+
+      const source = context.createBufferSource();
+
+      source.buffer = buffer;
+
+      // Phát lặp liên tục
+      source.loop = true;
+
+      this.sirenSource = source;
+
+      source.connect(context.destination);
+
+      source.onended = () => {
+        source.disconnect();
+
+        if (this.sirenSource === source) {
+          this.sirenSource = null;
+
+          this.setSirenState("idle");
+        }
+      };
+
+      source.start();
+
+      this.setSirenState("playing");
+
+      console.debug("[SIREN] Bắt đầu báo động");
+    } catch (error) {
+      if (requestId !== this.sirenRequestId) return;
+
+      this.stopSiren();
+
+      throw error;
+    }
+  }
+
+  // Chỉ dừng còi báo động
+  stopSiren(): void {
+    // Hủy yêu cầu đang tải nếu có
+    this.sirenRequestId++;
+
+    const source = this.sirenSource;
+
+    this.sirenSource = null;
+
+    if (source) {
+      source.onended = null;
+
+      try {
+        source.stop();
+      } catch {
+        // Source đã kết thúc hoặc chưa bắt đầu
+      }
+
+      source.disconnect();
+    }
+
+    this.setSirenState("idle");
+
+    console.debug("[SIREN] Dừng báo động");
+  }
+
+  // Bật / tắt báo động
+  async toggleSiren(): Promise<void> {
+    if (this.sirenState !== "idle") {
+      this.stopSiren();
+
+      return;
+    }
+
+    await this.startSiren();
+  }
+
+  // Kiểm tra có đang phát báo động không
+  isSirenPlaying(): boolean {
+    return this.sirenState === "playing";
   }
 }
 
