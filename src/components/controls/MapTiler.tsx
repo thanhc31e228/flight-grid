@@ -514,10 +514,10 @@ export default function MapTiler() {
               nên không thể leo lên đè hàng trên. */}
             <div className="flex min-h-0 flex-1 items-end justify-between gap-3">
               <span />
-              <div className="pointer-events-none flex max-h-full min-h-0 min-w-0 max-w-full flex-col items-end gap-3 overflow-x-hidden overflow-y-auto custom-scrollbar [&>*]:max-w-full">
+              {/* <div className="pointer-events-none flex max-h-full min-h-0 min-w-0 max-w-full flex-col items-end gap-3 overflow-x-hidden overflow-y-auto custom-scrollbar [&>*]:max-w-full">
                 <PlaceInfoPanel place={placeSelected} />
                 <SystemOverview />
-              </div>
+              </div> */}
             </div>
           </div>
         </div>

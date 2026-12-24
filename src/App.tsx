@@ -15,30 +15,42 @@ import AppModeProvider from "./components/AppModeContext";
 import ExerciseProvider from "./context/ExerciseContext";
 import GridProvider from "./context/GridContext";
 import UserManagementPage from "./components/pages/UserManagementPage";
-
+import ChatProvider from "./context/ChatContext";
+import ChatWidget from "./components/chat/ChatWidget";
 function ProtectedMap() {
   const { user } = useUser();
+
+  const backendUrl =
+    process.env.REACT_APP_BASE_URL_BACKEND || "http://localhost:8080";
 
   if (!user) {
     return <Navigate to="/login" replace />;
   }
 
   return (
-    <MapProvider>
-      <OrganizationProvider>
-        <AppModeProvider>
-          <MakerProvider>
-            <ExerciseProvider>
-              <PlaceProvider>
-                <GridProvider>
-                  <MapTiler />
-                </GridProvider>
-              </PlaceProvider>
-            </ExerciseProvider>
-          </MakerProvider>
-        </AppModeProvider>
-      </OrganizationProvider>
-    </MapProvider>
+    <ChatProvider
+      key={`${user.username}:${backendUrl}`}
+      baseUrl={backendUrl}
+      username={user.username}
+    >
+      <MapProvider>
+        <OrganizationProvider>
+          <AppModeProvider>
+            <MakerProvider>
+              <ExerciseProvider>
+                <PlaceProvider>
+                  <GridProvider>
+                    <MapTiler />
+                  </GridProvider>
+                </PlaceProvider>
+              </ExerciseProvider>
+            </MakerProvider>
+          </AppModeProvider>
+        </OrganizationProvider>
+      </MapProvider>
+
+      <ChatWidget username={user.username} />
+    </ChatProvider>
   );
 }
 

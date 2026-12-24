@@ -1,0 +1,79 @@
+/* Tailwind handles layout and colors. These are the custom animations only. */
+@keyframes chat-widget-open {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes chat-widget-notice {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+    opacity: 1;
+  }
+  30% {
+    box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.18);
+    opacity: 0.78;
+  }
+  65% {
+    box-shadow: 0 0 0 7px rgba(220, 38, 38, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes chat-widget-message-enter {
+  from {
+    opacity: 0;
+    transform: translate(var(--chat-message-x, 0px), 6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes chat-widget-send {
+  0%,
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  45% {
+    opacity: 0;
+    transform: translate(8px, -8px) scale(0.82);
+  }
+  46% {
+    opacity: 0;
+    transform: translate(-5px, 5px) scale(0.85);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-widget-window {
+    animation: chat-widget-open 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .chat-widget-unread {
+    animation: chat-widget-notice 1.8s ease-in-out infinite;
+  }
+
+  .chat-widget-message-in {
+    --chat-message-x: -8px;
+    transform-origin: bottom left;
+    animation: chat-widget-message-enter 200ms ease-out both;
+  }
+
+  .chat-widget-message-in[data-mine="true"] {
+    --chat-message-x: 8px;
+    transform-origin: bottom right;
+  }
+
+  .chat-widget-send-motion {
+    animation: chat-widget-send 280ms ease-in-out both;
+  }
+}
