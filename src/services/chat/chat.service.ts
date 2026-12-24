@@ -167,6 +167,48 @@ class ChatService {
     );
   }
 
+  // Search the server-side directory, not just previously opened contacts.
+  async searchUsers(
+    baseUrl: string,
+    keyword: string,
+    signal?: AbortSignal,
+  ): Promise<ChatUser[]> {
+    const value = keyword.trim();
+    if (!value) return [];
+    const params = new URLSearchParams({ keyword: value });
+    return this.request<ChatUser[]>(
+      baseUrl,
+      `/api/v1/chat/users?${params}`,
+      "GET",
+      "Không thể tìm kiếm người dùng",
+      signal,
+    );
+  }
+
+  // Verify a recipient, including one selected from a historical public message.
+  async getChatUser(
+    baseUrl: string,
+    username: string,
+    signal?: AbortSignal,
+  ): Promise<ChatUser> {
+    const params = new URLSearchParams({ username });
+    const result = await this.request<ChatUser>(
+      baseUrl,
+      `/api/v1/chat/users/lookup?${params}`,
+      "GET",
+      "Không tìm thấy người dùng hoặc không thể mở cuộc trò chuyện",
+      signal,
+    );
+    if (
+      !result ||
+      typeof result.username !== "string" ||
+      !result.username.trim()
+    ) {
+      throw new Error("Dữ liệu người dùng không hợp lệ");
+    }
+    return result;
+  }
+
   async deletePrivateConversation(
     baseUrl: string,
     username: string,

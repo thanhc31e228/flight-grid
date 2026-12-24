@@ -1,10 +1,15 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ChevronUp,
   Loader2,
   MessageCircle,
   Minus,
-  Plus,
   Search,
   Send,
   Trash2,
@@ -63,6 +68,61 @@ function UnreadBadge({
 export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
   const chat = useChatContext();
   const [search, setSearch] = useState("");
+  const [searchResult, setSearchResult] = useState<{
+    keyword: string;
+    users: ChatUser[];
+    error: string | null;
+  } | null>(null);
+  const [searchRetry, setSearchRetry] = useState(0);
+  const [selectingUser, setSelectingUser] = useState<string | null>(null);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+  const selectionRequest = useRef<AbortController | null>(null);
+  const { searchUsers, getChatUser } = chat;
+  const keyword = search.trim();
+  const searching = Boolean(keyword);
+  const searchLoading = searching && searchResult?.keyword !== keyword;
+  const searchError =
+    searching && searchResult?.keyword === keyword ? searchResult.error : null;
+  const searchMatches =
+    searchResult?.keyword === keyword && !searchError ? searchResult.users : [];
+
+  // Debounce typing and cancel stale searches. An old response must not replace a new query.
+  useEffect(() => {
+    if (!chat.open || !keyword) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await searchUsers(keyword, controller.signal);
+        if (!controller.signal.aborted) {
+          setSearchResult({ keyword, users: result, error: null });
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setSearchResult({
+            keyword,
+            users: [],
+            error:
+              err instanceof Error
+                ? err.message
+                : "Không thể tìm kiếm người dùng",
+          });
+        }
+      }
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [chat.open, keyword, searchUsers, searchRetry]);
+
+  const cancelSelection = () => {
+    selectionRequest.current?.abort();
+    selectionRequest.current = null;
+    setSelectingUser(null);
+  };
+
+  useEffect(() => () => selectionRequest.current?.abort(), []);
+
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sendMotion, setSendMotion] = useState(0);
   const [selectedContacts, setSelectedContacts] = useState<
@@ -76,11 +136,19 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const scrollAnchor = useRef<{
-    key: string;
-    height: number;
-    top: number;
-  } | null>(null);
+  // Remember each conversation independently, even when its DOM is unmounted.
+  const scrollPositions = useRef(
+    new Map<
+      string,
+      {
+        top: number;
+        atBottom: boolean;
+        cutoff: number;
+        anchorId?: string;
+        offset?: number;
+      }
+    >(),
+  );
   const previousView = useRef<{
     key: string;
     open: boolean;
@@ -93,28 +161,47 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
   const { messages, loading, hasMore } = chat.thread;
   const lastMessageId = messages[messages.length - 1]?.id;
 
-  // Cuộn xuống khi mở chat, chuyển cuộc trò chuyện hoặc có tin mới.
+  const cutoff = chat.deletedThrough[currentKey] ?? 0;
+
+  const rememberScroll = useCallback(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const top = element.scrollTop;
+    const anchor = Array.from(
+      element.querySelectorAll<HTMLElement>("[data-chat-message-id]"),
+    ).find((item) => item.offsetTop + item.offsetHeight > top);
+
+    scrollPositions.current.set(currentKey, {
+      top,
+      atBottom: element.scrollHeight - element.clientHeight - top <= 24,
+      cutoff,
+      anchorId: anchor?.dataset.chatMessageId,
+      offset: anchor ? anchor.offsetTop - top : undefined,
+    });
+  }, [currentKey, cutoff]);
+
+  // Restore the first visible message when reopening, changing conversations,
+  // or prepending older history. Only follow new messages when near the bottom.
   useLayoutEffect(() => {
-    if (!chat.open || !scrollRef.current) return;
-    scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [chat.open, currentKey, lastMessageId]);
+    const element = scrollRef.current;
+    if (!chat.open || !element) return;
+    const saved = scrollPositions.current.get(currentKey);
 
-  // Giữ vị trí cuộn khi tải thêm tin nhắn cũ.
-  useLayoutEffect(() => {
-    const anchor = scrollAnchor.current;
-    if (!anchor) return;
-
-    if (!chat.open || anchor.key !== currentKey) {
-      scrollAnchor.current = null;
-      return;
+    if (!saved || saved.cutoff !== cutoff || saved.atBottom) {
+      element.scrollTop = element.scrollHeight;
+    } else {
+      const anchor = saved.anchorId
+        ? element.querySelector<HTMLElement>(
+            `[data-chat-message-id="${saved.anchorId}"]`,
+          )
+        : null;
+      element.scrollTop =
+        anchor && saved.offset !== undefined
+          ? anchor.offsetTop - saved.offset
+          : saved.top;
     }
-
-    if (!loading && scrollRef.current) {
-      scrollRef.current.scrollTop =
-        anchor.top + scrollRef.current.scrollHeight - anchor.height;
-      scrollAnchor.current = null;
-    }
-  }, [chat.open, currentKey, loading, messages]);
+    rememberScroll();
+  }, [chat.open, currentKey, cutoff, messages, loading, rememberScroll]);
 
   // Chỉ animate các tin mới xuất hiện khi đang xem cùng cuộc trò chuyện.
   // Không animate toàn bộ lịch sử khi mở chat hoặc tải thêm tin cũ.
@@ -153,19 +240,15 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
   const handleLoadMore = () => {
     if (loading || !hasMore || !scrollRef.current) return;
 
-    scrollAnchor.current = {
-      key: currentKey,
-      height: scrollRef.current.scrollHeight,
-      top: scrollRef.current.scrollTop,
-    };
-
+    rememberScroll();
+    const saved = scrollPositions.current.get(currentKey);
+    if (saved) saved.atBottom = false;
     chat.loadMore();
   };
 
   // Gộp danh sách từ MySQL, danh bạ tùy chọn và cuộc trò chuyện trong phiên.
   const contacts = new Map<string, ChatUser>();
   const directory = new Map(users.map((user) => [user.username, user]));
-  const keyword = search.trim().toLowerCase();
 
   const mergeContact = (user: ChatUser) => {
     if (!user.username || user.username === username) return;
@@ -196,42 +279,74 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
     });
   });
 
-  // Directory-only users appear only during search, not in the conversation list.
+  // Keep existing contacts in the sidebar; search results are exclusively from the API.
   const conversationUsernames = new Set(contacts.keys());
-  if (keyword) users.forEach(mergeContact);
-  const filteredUsers = Array.from(contacts.values()).filter(
-    (user) =>
-      user.username.toLowerCase().includes(keyword) ||
-      user.fullName?.toLowerCase().includes(keyword),
-  );
+  const filteredUsers = searching
+    ? Array.from(
+        new Map(searchMatches.map((user) => [user.username, user])).values(),
+      )
+    : Array.from(contacts.values());
 
   const selectChat = (target: ChatTarget) => {
+    cancelSelection();
+    rememberScroll();
     chat.select(target);
     chat.clearError();
+    setSelectionError(null);
     setSearch("");
+    setSearchResult(null);
   };
 
-  // Mở chat riêng trực tiếp từ tên người gửi trong Chat chung.
-  const openPrivateChatForUser = (contact: ChatUser) => {
+  // Always verify the account before adding it to the sidebar or selecting it.
+  const openPrivateChatForUser = async (contact: ChatUser) => {
     if (!contact.username || contact.username === username) return;
+    cancelSelection();
+    const controller = new AbortController();
+    selectionRequest.current = controller;
+    setSelectingUser(contact.username);
+    setSelectionError(null);
 
-    setSelectedContacts((previous) => ({
-      ...previous,
-      [contact.username]: contact,
-    }));
-
-    selectChat({ type: "PRIVATE", username: contact.username });
-    textareaRef.current?.focus();
+    try {
+      const verified = await getChatUser(contact.username, controller.signal);
+      if (controller.signal.aborted) return;
+      setSelectedContacts((previous) => ({
+        ...previous,
+        [verified.username]: verified,
+      }));
+      selectChat({ type: "PRIVATE", username: verified.username });
+      textareaRef.current?.focus();
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setSelectionError(
+          err instanceof Error ? err.message : "Không thể mở cuộc trò chuyện",
+        );
+      }
+    } finally {
+      if (selectionRequest.current === controller) {
+        selectionRequest.current = null;
+        setSelectingUser(null);
+      }
+    }
   };
 
+  // Enter may select an exact username from the server result, never raw input.
   const openPrivateChat = () => {
-    const name = search.trim();
-    if (!name || name === username) return;
-    openPrivateChatForUser(contacts.get(name) ?? { username: name });
+    if (!searching || searchLoading || searchError || selectingUser) return;
+    const exact = filteredUsers.find(
+      (user) => user.username.toLowerCase() === keyword.toLowerCase(),
+    );
+    if (exact) void openPrivateChatForUser(exact);
+  };
+
+  const updateSearch = (value: string) => {
+    cancelSelection();
+    setSelectionError(null);
+    if (value.trim() !== keyword) setSearchResult(null);
+    setSearch(value);
   };
 
   const handleSend = () => {
-    if (!chat.send(draft)) return;
+    if (selectingUser || !chat.send(draft)) return;
 
     // Hiệu ứng nút gửi khi publish thành công; tin nhắn vẫn chờ server trả về.
     setSendMotion((value) => value + 1);
@@ -247,11 +362,12 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
     try {
       if (target.type === "PUBLIC") {
         await chat.clearPublicConversation();
-        scrollAnchor.current = null;
+        scrollPositions.current.delete("PUBLIC");
       } else {
         const name = target.user.username;
         const key = getChatKey({ type: "PRIVATE", username: name });
         await chat.deletePrivateConversation(name);
+        scrollPositions.current.delete(key);
         setSelectedContacts((previous) => {
           const next = { ...previous };
           delete next[name];
@@ -279,6 +395,9 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
 
   const closeChat = () => {
     if (deleteBusy.current) return;
+    cancelSelection();
+    setSelectionError(null);
+    rememberScroll();
     setDeleteTarget(null);
     setSendMotion(0);
     chat.setOpen(false);
@@ -286,7 +405,7 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
 
   const conversationName =
     chat.target.type === "PUBLIC"
-      ? "Tất cả"
+      ? "Chat chung"
       : contacts.get(chat.target.username)?.fullName || chat.target.username;
 
   const renderConversation = (target: ChatTarget, label: string) => {
@@ -310,7 +429,18 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
           type="button"
           title={label}
           aria-current={active ? "true" : undefined}
-          onClick={() => selectChat(target)}
+          disabled={
+            target.type === "PRIVATE" && selectingUser === target.username
+          }
+          onClick={() => {
+            if (target.type === "PUBLIC") selectChat(target);
+            else {
+              const contact = filteredUsers.find(
+                (user) => user.username === target.username,
+              );
+              if (contact) void openPrivateChatForUser(contact);
+            }
+          }}
           className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 ${active ? "font-semibold" : ""}`}
         >
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600">
@@ -320,7 +450,19 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
               <UserRound size={15} />
             )}
           </span>
-          <span className="min-w-0 flex-1 truncate">{label}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate">{label}</span>
+            {searching &&
+              target.type === "PRIVATE" &&
+              label !== target.username && (
+                <span className="block truncate text-[10px] font-normal text-gray-500">
+                  {target.username}
+                </span>
+              )}
+          </span>
+          {target.type === "PRIVATE" && selectingUser === target.username && (
+            <Loader2 size={13} className="shrink-0 motion-safe:animate-spin" />
+          )}
           <UnreadBadge count={unread} />
         </button>
         {canDelete && target.type === "PRIVATE" && (
@@ -398,27 +540,30 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
                   <Search size={13} className="shrink-0 text-gray-400" />
                   <input
                     value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Tìm username..."
+                    onChange={(event) => updateSearch(event.target.value)}
+                    maxLength={100}
+                    placeholder="Tìm người dùng..."
                     aria-label="Tìm người dùng"
                     className="h-8 w-full min-w-0 bg-transparent text-xs text-gray-800 outline-none placeholder:text-gray-400"
                   />
                 </div>
-                <button
-                  type="submit"
-                  title="Mở chat theo username"
-                  aria-label="Mở chat theo username"
-                  disabled={!search.trim() || search.trim() === username}
-                  className="flex h-[34px] w-8 shrink-0 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-600 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <Plus size={15} />
-                </button>
+                {search && (
+                  <button
+                    type="button"
+                    title="Xóa từ khóa"
+                    aria-label="Xóa từ khóa"
+                    onClick={() => updateSearch("")}
+                    className="flex h-[34px] w-8 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
               </form>
 
               <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
-                {renderConversation(PUBLIC_CHAT, "Tất cả")}
+                {renderConversation(PUBLIC_CHAT, "Chat chung")}
                 <div className="px-2 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wide text-gray-500">
-                  Tin nhắn riêng
+                  {searching ? "Kết quả tìm kiếm" : "Tin nhắn riêng"}
                 </div>
                 {filteredUsers.map((user) =>
                   renderConversation(
@@ -426,7 +571,53 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
                     user.fullName || user.username,
                   ),
                 )}
-                {chat.contactsLoading && (
+                {searchLoading && (
+                  <div
+                    className="flex items-center gap-2 px-2 py-2 text-xs text-gray-400"
+                    role="status"
+                  >
+                    <Loader2
+                      size={13}
+                      className="shrink-0 motion-safe:animate-spin"
+                    />
+                    Đang tìm người dùng...
+                  </div>
+                )}
+                {searchError && (
+                  <div className="px-2 py-2 text-xs text-gray-500" role="alert">
+                    <p>{searchError}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchResult(null);
+                        setSearchRetry((value) => value + 1);
+                      }}
+                      className="mt-1 font-medium text-gray-800 underline underline-offset-2"
+                    >
+                      Thử lại
+                    </button>
+                  </div>
+                )}
+                {searching &&
+                  !searchLoading &&
+                  !searchError &&
+                  filteredUsers.length === 0 && (
+                    <p
+                      className="px-2 py-2 text-xs text-gray-500"
+                      role="status"
+                    >
+                      Không tìm thấy người dùng.
+                    </p>
+                  )}
+                {selectionError && (
+                  <p
+                    className="break-words px-2 py-2 text-xs text-red-600"
+                    role="alert"
+                  >
+                    {selectionError}
+                  </p>
+                )}
+                {!searching && chat.contactsLoading && (
                   <div
                     className="flex items-center gap-2 px-2 py-2 text-xs text-gray-400"
                     role="status"
@@ -438,7 +629,7 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
                     <span>Đang tải liên hệ...</span>
                   </div>
                 )}
-                {chat.contactsError && (
+                {!searching && chat.contactsError && (
                   <div className="px-2 py-2 text-xs text-gray-500" role="alert">
                     <p>{chat.contactsError}</p>
                     <button
@@ -450,11 +641,12 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
                     </button>
                   </div>
                 )}
-                {filteredUsers.length === 0 &&
+                {!searching &&
+                  filteredUsers.length === 0 &&
                   !chat.contactsLoading &&
                   !chat.contactsError && (
                     <p className="px-2 py-2 text-xs leading-relaxed text-gray-400">
-                      Nhập username để bắt đầu trò chuyện.
+                      Tìm username hoặc họ tên để bắt đầu trò chuyện.
                     </p>
                   )}
               </div>
@@ -504,7 +696,8 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
 
               <div
                 ref={scrollRef}
-                className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-4 sm:px-4"
+                onScroll={rememberScroll}
+                className="relative min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-4 sm:px-4 [overflow-anchor:none]"
               >
                 {hasMore && (
                   <button
@@ -577,11 +770,12 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
                           <button
                             type="button"
                             onClick={() =>
-                              openPrivateChatForUser({
+                              void openPrivateChatForUser({
                                 username: message.senderUsername,
                                 fullName: message.senderFullName,
                               })
                             }
+                            disabled={selectingUser === message.senderUsername}
                             title={`Nhắn tin riêng với ${message.senderFullName || message.senderUsername}`}
                             aria-label={`Nhắn tin riêng với ${message.senderFullName || message.senderUsername}`}
                             className="mb-1 flex max-w-full items-center gap-1 rounded px-1 text-left text-[11px] font-medium text-gray-500 transition-colors hover:text-gray-900 hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-400"
@@ -663,7 +857,9 @@ export default function ChatWidget({ username, users = [] }: ChatWidgetProps) {
                     type="submit"
                     title="Gửi tin nhắn"
                     aria-label="Gửi tin nhắn"
-                    disabled={!chat.connected || !draft.trim()}
+                    disabled={
+                      !chat.connected || !draft.trim() || Boolean(selectingUser)
+                    }
                     className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-800 text-white transition-colors hover:bg-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 motion-safe:transition-transform motion-safe:active:scale-90 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400"
                   >
                     <span

@@ -17,6 +17,9 @@ interface ChatThread {
   hasMore: boolean;
   nextBeforeId: number | null;
   error: string | null;
+  // Last successful latest-history request and its newest confirmed ID.
+  historyVersion: number | null;
+  historyNewestId: number | null;
 }
 
 interface ChatState {
@@ -33,6 +36,8 @@ const EMPTY_THREAD: ChatThread = {
   hasMore: false,
   nextBeforeId: null,
   error: null,
+  historyVersion: null,
+  historyNewestId: null,
 };
 
 const INITIAL_STATE: ChatState = {
@@ -53,6 +58,7 @@ type ChatAction =
       history: ChatHistoryResponse;
       latest: boolean;
       username: string;
+      version: number;
     }
   | { type: "CLEAR_PUBLIC"; deletedThroughId: number; username: string }
   | { type: "ERROR"; key: string; error: string }
@@ -114,6 +120,11 @@ function applyPublicCutoff(
     ),
     hasMore,
     nextBeforeId: hasMore ? thread.nextBeforeId : null,
+    historyNewestId:
+      thread.historyNewestId !== null &&
+      thread.historyNewestId > deletedThroughId
+        ? thread.historyNewestId
+        : null,
   });
   return {
     ...next,
@@ -171,6 +182,21 @@ function chatReducer(state: ChatState, action: ChatAction): ChatState {
           action.username,
         );
       }
+      // Also honor a private deletion made on another device when REST returns it.
+      const serverCutoff = action.history.deletedThroughId ?? 0;
+      if (
+        action.key !== "PUBLIC" &&
+        Number.isSafeInteger(serverCutoff) &&
+        serverCutoff > (state.deletedThrough[action.key] ?? 0)
+      ) {
+        state = {
+          ...state,
+          deletedThrough: {
+            ...state.deletedThrough,
+            [action.key]: serverCutoff,
+          },
+        };
+      }
       const thread = state.threads[action.key] ?? EMPTY_THREAD;
       const cutoff = state.deletedThrough[action.key] ?? 0;
       const { history } = action;
@@ -178,18 +204,57 @@ function chatReducer(state: ChatState, action: ChatAction): ChatState {
         (message) => message.id > cutoff,
       );
       let cached = thread.messages.filter((message) => message.id > cutoff);
-      if (action.latest && incoming.length > 0) {
-        const oldestId = Math.min(...incoming.map((message) => message.id));
-        cached = cached.filter((message) => message.id >= oldestId);
-      }
-      const hasMore =
+      let hasMore =
         history.hasMore &&
         history.nextBeforeId !== null &&
         history.nextBeforeId > cutoff;
+      let nextBeforeId = hasMore ? history.nextBeforeId : null;
+      let historyNewestId =
+        thread.historyNewestId !== null && thread.historyNewestId > cutoff
+          ? thread.historyNewestId
+          : null;
+
+      if (action.latest) {
+        // Preserve already loaded pages on a refresh if the latest page overlaps
+        // the last confirmed REST page. WS-only messages do not prove overlap.
+        const overlaps =
+          historyNewestId !== null &&
+          incoming.some((message) => message.id === historyNewestId);
+
+        if (overlaps) {
+          const oldHasMore =
+            thread.hasMore &&
+            thread.nextBeforeId !== null &&
+            thread.nextBeforeId > cutoff;
+          hasMore = hasMore && oldHasMore;
+          nextBeforeId = hasMore
+            ? Math.min(history.nextBeforeId!, thread.nextBeforeId!)
+            : null;
+        } else if (incoming.length > 0) {
+          // Reconnect after a long outage: avoid merging disjoint pages and
+          // silently skipping the gap. Start at the newest page instead.
+          const oldestId = Math.min(...incoming.map((message) => message.id));
+          cached = cached.filter((message) => message.id >= oldestId);
+        }
+
+        historyNewestId =
+          incoming.length > 0
+            ? Math.max(...incoming.map((message) => message.id))
+            : null;
+      }
+
+      const merged = mergeMessages(cached, incoming);
       return updateThread(state, action.key, {
-        messages: mergeMessages(cached, incoming),
-        nextBeforeId: hasMore ? history.nextBeforeId : null,
+        messages: merged,
+        unread: Math.min(
+          thread.unread,
+          merged.filter((message) => message.senderUsername !== action.username)
+            .length,
+        ),
+        nextBeforeId,
         hasMore,
+        historyVersion: action.latest ? action.version : thread.historyVersion,
+        historyNewestId,
         loading: false,
         error: null,
       });
@@ -355,8 +420,7 @@ export function useChat(baseUrl: string, username: string) {
     async (target: ChatTarget, beforeId: number | null = null) => {
       const key = getChatKey(target);
       const previousRequest = requestsRef.current.get(key);
-      if (previousRequest && beforeId !== null) return;
-      previousRequest?.abort();
+      if (previousRequest) return;
       const controller = new AbortController();
       requestsRef.current.set(key, controller);
       dispatch({ type: "LOADING", key });
@@ -374,6 +438,7 @@ export function useChat(baseUrl: string, username: string) {
             history,
             latest: beforeId === null,
             username,
+            version: connectionVersion,
           });
       } catch (err) {
         if (!controller.signal.aborted) {
@@ -391,7 +456,7 @@ export function useChat(baseUrl: string, username: string) {
           requestsRef.current.delete(key);
       }
     },
-    [baseUrl, username],
+    [baseUrl, username, connectionVersion],
   );
 
   useEffect(() => {
@@ -405,9 +470,24 @@ export function useChat(baseUrl: string, username: string) {
     };
   }, [baseUrl, username]);
 
+  const key = getChatKey(state.target);
+  const thread = state.threads[key] ?? EMPTY_THREAD;
+
+  // The ChatProvider remains mounted while the window is minimized. A loaded
+  // thread keeps all its pages and its cursor until a real refresh is needed.
   useEffect(() => {
-    if (state.open) void loadHistory(state.target);
-  }, [state.open, state.target, connectionVersion, loadHistory]);
+    if (!state.open || thread.loading || thread.error !== null) return;
+    if (thread.historyVersion === connectionVersion) return;
+    void loadHistory(state.target);
+  }, [
+    state.open,
+    state.target,
+    thread.loading,
+    thread.error,
+    thread.historyVersion,
+    connectionVersion,
+    loadHistory,
+  ]);
 
   const deletePrivateConversation = useCallback(
     async (otherUsername: string): Promise<void> => {
@@ -474,6 +554,34 @@ export function useChat(baseUrl: string, username: string) {
     }
   }, [baseUrl, username, canClearPublic]);
 
+  // Stable callbacks let the widget debounce/abort lookup without restarting on every message.
+  const searchUsers = useCallback(
+    async (keyword: string, signal?: AbortSignal) => {
+      const users = await chatService.searchUsers(baseUrl, keyword, signal);
+      return users.filter(
+        (user) => user.username && user.username !== username,
+      );
+    },
+    [baseUrl, username],
+  );
+
+  const getChatUser = useCallback(
+    async (otherUsername: string, signal?: AbortSignal) => {
+      if (!otherUsername.trim() || otherUsername === username) {
+        throw new Error("Người nhận không hợp lệ");
+      }
+      const user = await chatService.getChatUser(
+        baseUrl,
+        otherUsername,
+        signal,
+      );
+      if (user.username === username)
+        throw new Error("Không thể nhắn tin cho chính mình");
+      return user;
+    },
+    [baseUrl, username],
+  );
+
   const send = (value: string): boolean => {
     const content = value.trim();
     if (!content) return false;
@@ -491,8 +599,6 @@ export function useChat(baseUrl: string, username: string) {
     }
   };
 
-  const key = getChatKey(state.target);
-  const thread = state.threads[key] ?? EMPTY_THREAD;
   const unreadCount = Object.values(state.threads).reduce(
     (sum, item) => sum + item.unread,
     0,
@@ -517,6 +623,8 @@ export function useChat(baseUrl: string, username: string) {
     contacts,
     contactsLoading,
     contactsError,
+    searchUsers,
+    getChatUser,
     reloadContacts: () => setContactsRetry((value) => value + 1),
     deletePrivateConversation,
     canClearPublic,
