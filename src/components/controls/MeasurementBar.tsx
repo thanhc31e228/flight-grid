@@ -3,6 +3,7 @@ import { useCursorCoords } from "../MapTiler/utils/cursor.store";
 import { formatGridId } from "../../utils/formatGridId";
 import { formatDistanceMetersToKm } from "../MapTiler/utils/measurement";
 import AlarmButton from "../AlarmButton";
+import AlarmNotification from "./AlarmNotification";
 
 type Props = {
   onOpenSettings: () => void;
@@ -25,6 +26,7 @@ export default function MeasurementBar({ onOpenSettings }: Props) {
 
   return (
     <div className="relative flex h-9 w-full items-center bg-white">
+      <AlarmNotification />
       {/* Thông số đo đạc */}
       <div className="min-w-0 flex-1 overflow-x-auto">
         <div className="flex w-max min-w-full items-center justify-center divide-x divide-gray-200 whitespace-nowrap">

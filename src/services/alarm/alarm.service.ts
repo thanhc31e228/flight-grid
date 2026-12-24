@@ -5,34 +5,49 @@ import { speechService } from "../speech.service";
 export type AlarmEvent = {
   active: boolean;
   version: number;
-  updatedBy?: string;
+  updatedBy?: string | null;
+  senderClientId?: string | null;
 };
 
 type AlarmState = {
   connected: boolean;
-  active: boolean | null;
+  active: boolean;
+  muted: boolean;
+  updatedBy: string | null;
+  isSender: boolean;
+  notificationVisible: boolean;
+  version: number;
+};
+
+const INITIAL_STATE: AlarmState = {
+  connected: false,
+  active: false,
+  muted: false,
+  updatedBy: null,
+  isSender: false,
+  notificationVisible: false,
+  version: -1,
 };
 
 class AlarmService {
   private client: Client | null = null;
 
-  private subscriptions: StompSubscription[] = [];
-
-  private version = -1;
+  private subscription: StompSubscription | null = null;
 
   private listeners = new Set<() => void>();
 
-  private state: AlarmState = {
-    connected: false,
-    active: null,
-  };
+  // ID riêng cho từng phiên ứng dụng
+  private readonly clientId = Array.from(
+    crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, "0"),
+  ).join("");
 
-  // Lấy trạng thái hiện tại
+  private state: AlarmState = { ...INITIAL_STATE };
+
   getState = (): AlarmState => {
     return this.state;
   };
 
-  // Theo dõi thay đổi trạng thái
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
 
@@ -47,7 +62,7 @@ class AlarmService {
     this.listeners.forEach((listener) => listener());
   }
 
-  // Sử dụng Client STOMP đang có
+  // Đăng ký nhận báo động qua WebSocket
   attach(client: Client): void {
     if (this.client === client && this.state.connected) {
       return;
@@ -57,27 +72,17 @@ class AlarmService {
 
     this.client = client;
 
-    this.version = -1;
-
     this.setState({
+      ...INITIAL_STATE,
       connected: true,
-      active: null,
     });
 
-    const onMessage = (message: IMessage) => {
-      if (this.client !== client) return;
-
-      this.handleMessage(message);
-    };
-
     try {
-      // Nhận báo động realtime
-      this.subscriptions.push(client.subscribe("/topic/alarm", onMessage));
+      this.subscription = client.subscribe("/topic/alarm", (message) => {
+        if (this.client !== client) return;
 
-      // Lấy trạng thái báo động khi mới kết nối
-      this.subscriptions.push(client.subscribe("/app/alarm/state", onMessage));
-
-      console.debug("[ALARM] Đã đăng ký WebSocket");
+        this.handleMessage(message);
+      });
     } catch (error) {
       this.detach(client);
 
@@ -85,112 +90,138 @@ class AlarmService {
     }
   }
 
-  // Xử lý message từ server
+  // Nhận sự kiện báo động
   private handleMessage(message: IMessage): void {
     try {
       const event = JSON.parse(message.body) as AlarmEvent;
 
-      if (
-        typeof event.active !== "boolean" ||
-        !Number.isSafeInteger(event.version)
-      ) {
+      if (event.active !== true || !Number.isSafeInteger(event.version)) {
         return;
       }
 
-      // Bỏ qua message cũ hoặc trùng lặp
-      if (event.version <= this.version) return;
+      // Bỏ qua sự kiện cũ hoặc trùng lặp
+      if (event.version <= this.state.version) return;
 
-      this.version = event.version;
+      // Xác định có phải máy mình gửi báo động không
+      const isSender = event.senderClientId === this.clientId;
 
       this.setState({
         connected: true,
-        active: event.active,
+        active: true,
+        muted: false,
+        updatedBy: event.updatedBy ?? null,
+        isSender,
+        notificationVisible: true,
+        version: event.version,
       });
 
-      console.debug("[ALARM EVENT]", event);
+      // Cả máy phát và máy nhận đều phát âm thanh
+      this.playSiren();
 
-      if (event.active) {
-        this.playSiren();
-      } else {
-        speechService.stopSiren();
-      }
+      console.debug("[ALARM EVENT]", {
+        ...event,
+        isSender,
+      });
     } catch (error) {
       console.error("[ALARM MESSAGE ERROR]", error);
     }
   }
 
-  // Phát âm thanh tại máy nhận
+  // Phát âm thanh tại máy hiện tại
   private playSiren(): void {
+    if (!this.state.active || this.state.muted) {
+      return;
+    }
+
     void speechService.startSiren().catch((error) => {
       console.error("[ALARM AUDIO ERROR]", error);
     });
   }
 
-  // Mở khóa âm thanh khi người dùng tương tác
+  // Chỉ đóng thông báo, KHÔNG tắt âm thanh
+  dismissNotification = (): void => {
+    if (!this.state.isSender) return;
+
+    this.setState({
+      ...this.state,
+      notificationVisible: false,
+    });
+  };
+
+  // Tắt âm thanh và đóng thông báo tại máy hiện tại
+  muteLocal = (): void => {
+    if (!this.state.active) return;
+
+    this.setState({
+      ...this.state,
+      muted: true,
+      notificationVisible: false,
+    });
+
+    speechService.stopSiren();
+  };
+
+  // Mở khóa âm thanh
   unlockAudio = (): void => {
     void speechService
       .unlock()
       .then(() => {
-        if (this.state.active === true) {
+        if (this.state.active && !this.state.muted) {
           this.playSiren();
         }
       })
       .catch(console.error);
   };
 
-  // Gửi yêu cầu báo động lên server
+  // Chỉ gửi lệnh PHÁT báo động
   setAlarm(active: boolean): boolean {
-    if (!this.client?.connected) {
-      console.warn("[ALARM] WebSocket chưa kết nối");
-
+    if (!active || !this.client?.connected) {
       return false;
     }
 
     this.client.publish({
       destination: "/app/alarm",
       body: JSON.stringify({
-        active,
+        active: true,
+        clientId: this.clientId,
       }),
     });
 
     return true;
   }
 
-  // Bật / tắt báo động
+  // Điều khiển nút còi
   toggle(): boolean {
-    if (this.state.active === null) return false;
+    // Đang phát thì chỉ tắt tại máy hiện tại
+    if (this.state.active && !this.state.muted) {
+      this.muteLocal();
 
-    return this.setAlarm(!this.state.active);
+      return true;
+    }
+
+    // Không phát thì gửi đợt báo động mới
+    return this.setAlarm(true);
   }
 
-  // Ngắt đăng ký khi mất kết nối
+  // Ngắt kết nối
   detach(client?: Client): void {
     if (client && this.client !== client) return;
 
-    const current = this.client;
-
-    this.client = null;
-
-    if (current?.connected) {
-      for (const subscription of this.subscriptions) {
-        try {
-          subscription.unsubscribe();
-        } catch {
-          // Kết nối đã đóng
-        }
+    if (this.client?.connected) {
+      try {
+        this.subscription?.unsubscribe();
+      } catch {
+        // Kết nối đã đóng
       }
     }
 
-    this.subscriptions = [];
+    this.subscription = null;
 
-    this.version = -1;
+    this.client = null;
 
     speechService.stopSiren();
 
-    this.setState({
-      connected: false,
-      active: null,
-    });
+    this.setState({ ...INITIAL_STATE });
   }
 }
 

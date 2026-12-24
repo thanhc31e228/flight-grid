@@ -1,33 +1,24 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { Siren, WifiOff } from "lucide-react";
+
 import { alarmService } from "../services/alarm/alarm.service";
 import { speechService } from "../services/speech.service";
 
 export default function AlarmButton() {
-  // Trạng thái báo động trên server
-  const { active, connected } = useSyncExternalStore(
+  const { active, connected, muted } = useSyncExternalStore(
     alarmService.subscribe,
     alarmService.getState,
   );
 
-  // Trạng thái phát âm thanh tại máy này
-  const sirenState = useSyncExternalStore(
-    speechService.subscribeSiren,
-    speechService.getSirenState,
-  );
+  // Báo động chưa được tắt tại máy này
+  const isActive = active && !muted;
 
-  const isActive = active === true;
-
-  const isAudioPlaying = sirenState === "playing";
-
-  const disabled = !connected || active === null;
+  const disabled = !connected;
 
   useEffect(() => {
-    // Tải trước file âm thanh
     speechService.preload(["siren"]).catch(console.error);
 
-    // Mở khóa âm thanh khi người dùng tương tác
     window.addEventListener("pointerdown", alarmService.unlockAudio);
 
     window.addEventListener("keydown", alarmService.unlockAudio);
@@ -40,24 +31,25 @@ export default function AlarmButton() {
   }, []);
 
   const handleToggle = () => {
-    alarmService.unlockAudio();
-
     try {
+      // Nếu chưa báo động thì mở khóa âm thanh
+      if (!isActive) {
+        alarmService.unlockAudio();
+      }
+
+      // Đang báo động -> tắt cục bộ
+      // Chưa báo động -> gửi WebSocket
       alarmService.toggle();
     } catch (error) {
-      console.error("Không thể gửi báo động:", error);
+      console.error("[ALARM ERROR]", error);
     }
   };
 
   const title = !connected
     ? "WebSocket chưa kết nối"
-    : active === null
-      ? "Đang đồng bộ báo động"
-      : isActive
-        ? isAudioPlaying
-          ? "Dừng báo động toàn hệ thống"
-          : "Đang báo động - âm thanh chưa phát"
-        : "Phát báo động toàn hệ thống";
+    : isActive
+      ? "Tắt âm thanh báo động"
+      : "Phát báo động toàn hệ thống";
 
   return (
     <button
